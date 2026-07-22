@@ -1,0 +1,17 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment secrets — NEVER commit this
+.env
+
+# Local data — repo clones and vector DB shouldn't be in git
+storage/repos/*
+storage/chroma/*
+!storage/repos/.gitkeep
+!storage/chroma/.gitkeep
+
+# OS
+.DS_Store

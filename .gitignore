@@ -1,0 +1,12 @@
+repogpt-ui/node_modules/
+repogpt-ui/.next/
+repogpt-backend/venv/
+repogpt-backend/storage/repos/*
+repogpt-backend/storage/chroma/*
+!repogpt-backend/storage/repos/.gitkeep
+!repogpt-backend/storage/chroma/.gitkeep
+repogpt-backend/.env
+.env.local
+*.env
+!*.env.example
+.DS_Store
