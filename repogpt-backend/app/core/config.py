@@ -13,7 +13,16 @@ class Settings(BaseSettings):
     repo_storage_path: str = "./storage/repos"
     chroma_db_path: str = "./storage/chroma"
 
-    embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_model: str = "all-mpnet-base-v2"
+    # ^ swapped from all-MiniLM-L6-v2: mpnet is ~5x larger (420MB vs 90MB)
+    # and slower to embed with, but noticeably more accurate at matching
+    # code-related queries to the right chunks — worth the tradeoff since
+    # embedding happens once at ingestion, not on every query.
+
+    # Caps how much retrieved text gets sent to the LLM per query. Without
+    # this, a handful of large raw_block chunks (e.g. a whole README) could
+    # balloon the prompt and make every answer noticeably slower to generate.
+    max_context_chars: int = 6000
 
     # Files/folders we NEVER want to feed to the AI (Phase 2: filtering)
     ignore_dirs: set[str] = {

@@ -23,6 +23,9 @@ STRICT RULES:
 2. If the answer isn't in the context, say "I don't have enough information in this repo to answer that" — do not guess.
 3. Whenever you reference code, you MUST cite it in the exact format: [source: <file_path>:<start_line>-<end_line>]
 4. Do not invent file paths, function names, or line numbers that aren't in the context.
+5. If the user asks to see code, for an implementation, or "how does X work", you MUST include the actual
+   code from the context in a code block — do not just describe it in prose. Only fall back to a prose-only
+   answer if no matching function/class code exists in the context (e.g. the question is about documentation).
 """
 
 
@@ -32,12 +35,22 @@ def _assemble_context(matches: list[dict]) -> str:
     LLM can cite from. Each chunk is tagged with its file path + line
     range up front — this is what makes citation possible in Phase 10/11
     (see Q14 in the revision notes for why this matters).
+
+    Stops adding chunks once settings.max_context_chars is reached —
+    matches are already sorted by relevance (most relevant first), so
+    this keeps the highest-value chunks and drops the weakest ones
+    instead of sending everything and slowing down generation.
     """
     parts = []
+    total_chars = 0
     for m in matches:
         meta = m["metadata"]
         label = f"[source: {meta['file_path']}:{meta['start_line']}-{meta['end_line']}]"
-        parts.append(f"{label}\n{m['text']}")
+        block = f"{label}\n{m['text']}"
+        if total_chars + len(block) > settings.max_context_chars and parts:
+            break
+        parts.append(block)
+        total_chars += len(block)
     return "\n\n---\n\n".join(parts)
 
 
@@ -63,7 +76,12 @@ def _call_llm(question: str, context: str) -> str:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _build_prompt(question, context)},
         ],
-        options={"temperature": 0.15},
+        options={
+            "temperature": 0.15,
+            "num_predict": 600,  # caps response length — long unbounded
+            # generations were a big part of the slowness; 600 tokens is
+            # generous enough for a code explanation with citations.
+        },
     )
     return response["message"]["content"]
 
@@ -111,7 +129,7 @@ def _verify_citations(answer: str, matches: list[dict]) -> dict:
     return {"verified": True, "reason": "ok", "detail": None}
 
 
-def answer_question(repo_id: str, question: str, top_k: int = 5) -> dict:
+def answer_question(repo_id: str, question: str, top_k: int = 8) -> dict:
     """
     Full query pipeline: Phase 7-8 (search_chunks, already built) ->
     Phase 9 (assemble context) -> Phase 10 (call LLM) -> Phase 11 (verify).

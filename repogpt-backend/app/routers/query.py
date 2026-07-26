@@ -9,7 +9,7 @@ router = APIRouter(prefix="/api/query", tags=["query"])
 class QueryRequest(BaseModel):
     repo_id: str
     question: str
-    top_k: int = 5
+    top_k: int = 8
 
 
 @router.post("")

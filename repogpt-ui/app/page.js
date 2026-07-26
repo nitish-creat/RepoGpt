@@ -66,7 +66,7 @@ export default function LandingPage() {
             <h1 className="text-5xl font-bold mb-xs bg-clip-text text-transparent bg-gradient-to-b from-white to-on-surface-variant">
               Talk to your codebase
             </h1>
-            <p className="text-on-surface-variant max-w-lg mx-auto">
+            <p className="text-on-surface-variant max-w-[32rem] mx-auto">
               Connect your repository and instantly query, refactor, and understand
               complex architecture using deterministic AI.
             </p>

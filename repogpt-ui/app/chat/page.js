@@ -22,7 +22,19 @@ const KnowledgeGraphBackground = dynamic(() => import("@/components/KnowledgeGra
 });
 
 function ChatContent() {
-  const [messages, setMessages] = useState([]);
+  // Restored from sessionStorage on first render (if present) so navigating
+  // to another sidebar tab and back doesn't reset the conversation — each
+  // Next.js route is a separate page component, so plain useState alone
+  // gets wiped the moment this component unmounts.
+  const [messages, setMessages] = useState(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = sessionStorage.getItem("repogpt_chat_messages");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [lastSources, setLastSources] = useState([]);
@@ -39,6 +51,13 @@ function ChatContent() {
 
   useEffect(() => {
     if (urlRepoId) {
+      const previousRepoId = sessionStorage.getItem("repogpt_last_repo_id");
+      if (previousRepoId && previousRepoId !== urlRepoId) {
+        // A different repo was just ingested — start fresh instead of
+        // showing the old repo's conversation under the new context.
+        setMessages([]);
+        sessionStorage.removeItem("repogpt_chat_messages");
+      }
       setRepoId(urlRepoId);
       sessionStorage.setItem("repogpt_last_repo_id", urlRepoId);
       return;
@@ -51,6 +70,10 @@ function ChatContent() {
       router.replace("/");
     }
   }, [urlRepoId, router]);
+
+  useEffect(() => {
+    sessionStorage.setItem("repogpt_chat_messages", JSON.stringify(messages));
+  }, [messages]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -254,7 +277,7 @@ function ChatContent() {
             </div>
 
             {lastSources.length > 0 && (
-              <div className="mt-auto pointer-events-auto glass-card rounded-xl p-sm w-full max-w-sm ml-auto">
+              <div className="mt-auto pointer-events-auto glass-card rounded-xl p-sm w-full max-w-[24rem] ml-auto">
                 <div className="flex items-center gap-xs mb-sm">
                   <Info size={16} className="text-secondary" />
                   <span className="font-mono text-xs">Last Retrieved Chunks</span>

@@ -87,11 +87,42 @@ def store_chunks(repo_id: str, chunks: list[Chunk]) -> dict:
     return {"repo_id": repo_id, "chunks_stored": len(chunks)}
 
 
-def search_chunks(repo_id: str, query: str, top_k: int = 5) -> list[dict]:
+RAW_BLOCK_PENALTY = 0.08  # soft nudge applied in the general case
+
+# Words that signal the user specifically wants to see code, not a
+# prose description. When present, raw_block chunks (README, YAML,
+# config docs — see chunker.py's fallback path) are excluded outright
+# rather than just penalized, so documentation can't outrank or crowd
+# out actual function/class code for a clearly code-seeking question.
+_CODE_INTENT_WORDS = (
+    "code", "function", "class", "implementation", "implement",
+    "snippet", "how does", "how is", "show me", "write", "logic",
+)
+
+
+def _wants_code(query: str) -> bool:
+    q = query.lower()
+    return any(word in q for word in _CODE_INTENT_WORDS)
+
+
+def search_chunks(repo_id: str, query: str, top_k: int = 8) -> list[dict]:
     """
     Phase 7 + 8: embed the user's query with the SAME model used for
-    ingestion (Q11), then ask ChromaDB for the top_k closest chunks in
+    ingestion (Q11), then ask ChromaDB for the closest chunks in
     THIS repo's collection only (Q12 — never searches across repos).
+
+    Over-fetches (top_k * 2) and then re-ranks. Two safeguards keep a
+    general-purpose embedding model from over-favoring long prose
+    (README, docs) over actual code, which was causing code questions
+    to get answered from README text instead of real code:
+
+    1. If the query clearly asks for code (_wants_code), raw_block
+       chunks are dropped entirely from the candidates — unless doing
+       so would leave zero results, in which case they're kept as a
+       fallback so the user still gets *something*.
+    2. Otherwise, raw_block chunks get a small similarity penalty, so
+       they can still surface for genuinely doc-related questions but
+       don't casually outrank code on ambiguous queries.
     """
     client = _get_client()
     name = _collection_name(repo_id)
@@ -105,24 +136,29 @@ def search_chunks(repo_id: str, query: str, top_k: int = 5) -> list[dict]:
 
     query_vector = embed_text(query)
 
-    results = collection.query(
-        query_embeddings=[query_vector],
-        n_results=top_k,
-    )
+    fetch_k = max(top_k * 2, 10)
+    results = collection.query(query_embeddings=[query_vector], n_results=fetch_k)
 
-    # Chroma returns parallel lists nested one level (one per query) —
-    # we only ever send one query at a time, so we unwrap index 0.
-    matches = []
+    candidates = []
     for i in range(len(results["ids"][0])):
-        matches.append(
+        metadata = results["metadatas"][0][i]
+        distance = results["distances"][0][i]
+        candidates.append(
             {
                 "text": results["documents"][0][i],
-                "metadata": results["metadatas"][0][i],
-                # Chroma returns distance (lower = closer); expose similarity
-                # too since that's more intuitive (higher = more relevant).
-                "distance": results["distances"][0][i],
-                "similarity": 1 - results["distances"][0][i],
+                "metadata": metadata,
+                "distance": distance,
+                "similarity": 1 - distance,
             }
         )
 
-    return matches
+    if _wants_code(query):
+        code_only = [c for c in candidates if c["metadata"].get("kind") != "raw_block"]
+        candidates = code_only if code_only else candidates
+    else:
+        for c in candidates:
+            if c["metadata"].get("kind") == "raw_block":
+                c["similarity"] -= RAW_BLOCK_PENALTY
+
+    candidates.sort(key=lambda c: c["similarity"], reverse=True)
+    return candidates[:top_k]

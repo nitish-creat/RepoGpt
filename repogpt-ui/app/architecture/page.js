@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
 import {
   MessageSquare,
@@ -154,9 +155,9 @@ export default function ArchitecturePage() {
         {/* Chat/Architecture toggle */}
         <div className="absolute top-[64px] left-0 right-0 z-30 px-md py-sm flex justify-center pointer-events-none">
           <div className="glass-panel p-1 rounded-full flex gap-1 pointer-events-auto">
-            <a href="/chat" className="px-md py-xs rounded-full font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1">
+            <Link href="/chat" className="px-md py-xs rounded-full font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1">
               <MessageSquare size={16} /> Chat
-            </a>
+            </Link>
             <button className="px-md py-xs rounded-full bg-surface-container-high text-secondary font-mono text-xs border border-white/10 flex items-center gap-1">
               <HubIcon size={16} className="text-secondary" /> Architecture
             </button>
