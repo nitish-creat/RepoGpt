@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Boxes, Link2, ArrowRight, Loader2 } from "lucide-react";
+import { getRepoHistory } from "@/lib/chatHistory";
 
 const ShaderBackground = dynamic(() => import("@/components/ShaderBackground"), {
   ssr: false,
@@ -20,11 +21,38 @@ function isValidGithubUrl(url) {
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(url.trim());
 }
 
-export default function LandingPage() {
+/**
+ * Inner component that contains the actual page logic.
+ * Separated out because useSearchParams requires a Suspense boundary
+ * in Next.js App Router.
+ */
+function LandingPageInner() {
   const [repoUrl, setRepoUrl] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // `ready` stays false until the localStorage check completes.
+  // This avoids a flash of the landing page before redirecting.
+  const [ready, setReady] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Hydration-safe redirect check — runs once on mount (client-only).
+  useEffect(() => {
+    const forceNew = searchParams.get("new") === "true";
+
+    if (!forceNew) {
+      const history = getRepoHistory();
+      if (history.length > 0) {
+        // Redirect to the most recently active chat.
+        const mostRecent = history[0]; // already sorted most-recent-first
+        router.replace(`/chat?repo_id=${encodeURIComponent(mostRecent.repo_id)}`);
+        return; // don't set ready — we're navigating away
+      }
+    }
+
+    // No history, or ?new=true — show the landing page.
+    setReady(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleAnalyze() {
     const trimmed = repoUrl.trim();
@@ -43,6 +71,9 @@ export default function LandingPage() {
     // progress while it runs, then redirects to /chat once it's done.
     router.push(`/processing?repo_url=${encodeURIComponent(trimmed)}`);
   }
+
+  // While checking localStorage / redirecting, render nothing.
+  if (!ready) return null;
 
   return (
     <div className="h-screen w-screen flex flex-col relative overflow-hidden">
@@ -143,3 +174,17 @@ export default function LandingPage() {
     </div>
   );
 }
+
+/**
+ * Root page export — wraps the inner component in Suspense because
+ * useSearchParams requires it in Next.js App Router (otherwise the
+ * build will fail with a missing-suspense-boundary error).
+ */
+export default function LandingPage() {
+  return (
+    <Suspense fallback={null}>
+      <LandingPageInner />
+    </Suspense>
+  );
+}
+

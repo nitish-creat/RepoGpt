@@ -71,8 +71,6 @@ def parse_python_file(file_path: str, relative_path: str) -> list[CodeBlock]:
             )
 
             start = node.lineno
-            # end_lineno is available in Python 3.8+; it's the last line
-            # this node (and everything nested inside it) occupies.
             end = node.end_lineno or start
 
             block_source = "\n".join(lines[start - 1 : end])
@@ -102,6 +100,4 @@ def parse_file(file_path: str, relative_path: str, extension: str) -> list[CodeB
     if extension == ".py":
         return parse_python_file(file_path, relative_path)
 
-    # Other languages: no AST-level parsing yet, return empty so the
-    # chunker knows to use its fallback strategy for this file.
     return []

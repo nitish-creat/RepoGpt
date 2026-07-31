@@ -1,6 +1,8 @@
 "use client";
 
+import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Boxes,
   Plus,
@@ -11,7 +13,11 @@ import {
   Settings,
   History,
   HelpCircle,
+  MessageSquare,
+  MoreVertical,
+  Trash2,
 } from "lucide-react";
+import { getRepoHistory, deleteRepoHistory } from "@/lib/chatHistory";
 
 const NAV_ITEMS = [
   { href: "/explorer", label: "Explorer", icon: FolderOpen },
@@ -26,7 +32,88 @@ const FOOTER_ITEMS = [
   { href: "#", label: "Help", icon: HelpCircle },
 ];
 
-export default function Sidebar({ activeHref }) {
+export default function Sidebar({ activeHref, currentRepoId }) {
+  // Hydration-safe: initialise empty, populate from localStorage in a
+  // client-only useEffect — never read browser storage during render
+  // (§5 point 3 in the handoff doc).
+  const [repoHistory, setRepoHistory] = useState([]);
+  const router = useRouter();
+
+  // Which item's kebab menu is open (repo_id or null).
+  const [menuOpen, setMenuOpen] = useState(null);
+  // Which item is in "confirm delete?" state (repo_id or null).
+  const [confirmId, setConfirmId] = useState(null);
+  // Ref for the dropdown so we can detect outside clicks.
+  const dropdownRef = useRef(null);
+  // Timer ref for auto-resetting the confirm state.
+  const confirmTimerRef = useRef(null);
+
+  useEffect(() => {
+    setRepoHistory(getRepoHistory());
+  }, []);
+
+  // Re-sync when the sidebar remounts or when the active page changes
+  // (e.g. user navigates back from processing → chat → sidebar is
+  // already mounted but activeHref changed).
+  useEffect(() => {
+    setRepoHistory(getRepoHistory());
+  }, [activeHref]);
+
+  // Close dropdown on outside click.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handleClickOutside(e) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setMenuOpen(null);
+        setConfirmId(null);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [menuOpen]);
+
+  // Clean up confirm timer on unmount.
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
+
+  const handleDeleteClick = useCallback(
+    (repoId) => {
+      if (confirmId === repoId) {
+        // Second click — actually delete.
+        if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+        const updatedHistory = deleteRepoHistory(repoId);
+        setRepoHistory(updatedHistory);
+        setMenuOpen(null);
+        setConfirmId(null);
+
+        // If we just deleted the chat the user is currently viewing,
+        // redirect to the next most recent chat, or to the landing
+        // page if nothing remains.
+        if (repoId === currentRepoId) {
+          if (updatedHistory.length > 0) {
+            router.replace(
+              `/chat?repo_id=${encodeURIComponent(updatedHistory[0].repo_id)}`
+            );
+          } else {
+            router.replace("/?new=true");
+          }
+        }
+      } else {
+        // First click — enter confirm state.
+        setConfirmId(repoId);
+        // Auto-reset after 3 seconds if the user doesn't confirm.
+        if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+        confirmTimerRef.current = setTimeout(() => {
+          setConfirmId(null);
+        }, 3000);
+      }
+    },
+    [confirmId, currentRepoId, router]
+  );
+
   return (
     <nav className="w-[240px] h-screen fixed left-0 top-0 bg-surface-container-low/80 backdrop-blur-xl border-r border-white/10 flex flex-col z-50">
       {/* Header */}
@@ -44,13 +131,80 @@ export default function Sidebar({ activeHref }) {
         </div>
       </div>
 
-      {/* CTA */}
+      {/* CTA — navigates to "/?new=true" (force landing page) */}
       <div className="p-sm">
-        <button className="w-full py-2 px-sm rounded-lg bg-gradient-to-r from-primary-container to-inverse-primary text-white font-mono text-xs tracking-wide flex items-center justify-center gap-xs hover:brightness-110 transition-all shadow-[0_0_15px_rgba(160,120,255,0.2)]">
+        <button
+          onClick={() => router.push("/?new=true")}
+          className="w-full py-2 px-sm rounded-lg bg-gradient-to-r from-primary-container to-inverse-primary text-white font-mono text-xs tracking-wide flex items-center justify-center gap-xs hover:brightness-110 transition-all shadow-[0_0_15px_rgba(160,120,255,0.2)]"
+        >
           <Plus size={16} />
           New Branch
         </button>
       </div>
+
+      {/* Previous Chats */}
+      {repoHistory.length > 0 && (
+        <div className="px-xs pb-sm border-b border-white/5">
+          <span className="px-sm font-mono text-[10px] text-on-surface-variant/60 uppercase tracking-widest">
+            Previous Chats
+          </span>
+          <ul className="mt-1 space-y-0.5 max-h-[180px] overflow-y-auto">
+            {repoHistory.map((entry) => (
+              <li
+                key={entry.repo_id}
+                className="group relative"
+              >
+                <Link
+                  href={`/chat?repo_id=${encodeURIComponent(entry.repo_id)}`}
+                  className="flex items-center gap-sm px-sm py-1.5 rounded-lg text-sm text-on-surface-variant hover:bg-surface-container-high transition-colors"
+                  title={entry.repo_url}
+                >
+                  <MessageSquare size={14} className="flex-shrink-0 text-secondary/70" />
+                  <span className="truncate flex-1 min-w-0">{entry.label}</span>
+                </Link>
+
+                {/* Kebab button — hidden by default, visible on hover */}
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMenuOpen(menuOpen === entry.repo_id ? null : entry.repo_id);
+                    setConfirmId(null);
+                  }}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant/40 hover:text-on-surface-variant hover:bg-surface-container-high transition-all opacity-0 group-hover:opacity-100"
+                  title="More options"
+                >
+                  <MoreVertical size={14} />
+                </button>
+
+                {/* Dropdown */}
+                {menuOpen === entry.repo_id && (
+                  <div
+                    ref={dropdownRef}
+                    className="absolute right-0 top-full mt-0.5 z-[60] min-w-[140px] rounded-lg border border-white/10 bg-surface-container-high/95 backdrop-blur-xl shadow-[0_4px_20px_rgba(0,0,0,0.4)] py-1"
+                  >
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleDeleteClick(entry.repo_id);
+                      }}
+                      className={`w-full flex items-center gap-sm px-sm py-1.5 text-xs font-mono transition-colors ${
+                        confirmId === entry.repo_id
+                          ? "text-error bg-error/10"
+                          : "text-error/70 hover:text-error hover:bg-error/5"
+                      }`}
+                    >
+                      <Trash2 size={13} />
+                      {confirmId === entry.repo_id ? "Confirm delete?" : "Delete"}
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Main Nav */}
       <ul className="flex-1 px-xs py-sm space-y-1 overflow-y-auto">
@@ -90,3 +244,4 @@ export default function Sidebar({ activeHref }) {
     </nav>
   );
 }
+

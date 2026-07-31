@@ -13,7 +13,6 @@ copy .env.example .env     (Windows)   OR   cp .env.example .env       (Mac/Linu
 
 1. Install Ollama: https://ollama.com/download
 2. Pull the model: ollama pull llama3.1:8b
-3. Make sure Ollama is running (it runs as a background service after install)
 
 ## Run
 
@@ -22,23 +21,11 @@ uvicorn app.main:app --reload --port 8000
 Server: http://localhost:8000
 Interactive docs: http://localhost:8000/docs
 
-## Try it
-
-1. Ingest a repo (runs Phases 1-6: clone, filter, parse, chunk, embed, store):
-
-curl -X POST http://localhost:8000/api/ingest/repo -H "Content-Type: application/json" -d "{\"repo_url\": \"https://github.com/pypa/sampleproject\"}"
-
-This returns a repo_id — copy it for the next step.
-
-2. Ask a question about it (runs Phases 7-11: embed query, search, assemble context, call LLM, verify):
-
-curl -X POST http://localhost:8000/api/query -H "Content-Type: application/json" -d "{\"repo_id\": \"<paste repo_id here>\", \"question\": \"what does this project do?\"}"
-
 ## Structure
 
 app/
   main.py                    - FastAPI app entrypoint, CORS, router registration
-  core/config.py              - all settings in one place (ignore lists, model names, paths)
+  core/config.py              - all settings in one place
   routers/
     ingest.py                  - POST /api/ingest/repo  (Phases 1-6)
     query.py                   - POST /api/query        (Phases 7-11)
@@ -46,14 +33,25 @@ app/
     repo_clone.py               - Phase 1: clone a GitHub repo locally (idempotent)
     file_filter.py               - Phase 2: keep only real source files
     ast_parser.py                 - Phase 3: parse Python into function/class blocks via `ast`
-    chunker.py                     - Phase 4: turn blocks into embedding-ready chunks
+    chunker.py                     - Phase 4: turn blocks into embedding-ready chunks (is_doc distinction)
     embeddings.py                   - Phase 5: text -> vectors (sentence-transformers, local, free)
-    vector_store.py                  - Phase 6 + 7 + 8: ChromaDB storage & similarity search, per-repo isolated
-    query_pipeline.py                 - Phase 9 + 10 + 11: context assembly, Ollama call, anti-hallucination check
+    vector_store.py                  - Phase 6-8: ChromaDB storage & search — per-repo isolation,
+                                        number-match boost, code-vs-doc filtering, overview-query handling
+    query_pipeline.py                 - Phase 9-11: context assembly, Ollama call, anti-hallucination check
 
-## Notes
+## Notable retrieval behaviors
 
-- Every phase was tested individually as it was built (see RepoGPT_QnA_Revision_Notes.md
-  for the reasoning behind each design decision).
-- Embeddings and LLM calls are local/free (sentence-transformers + Ollama) — no API keys, no per-request cost.
-- Next step: wire the Next.js frontend's chat page to call POST /api/query instead of using mock data.
+- Queries with a number matching a file path (e.g. "question 1475") get a
+  deterministic boost — pure vector similarity is weak at exact ID lookups.
+- Queries asking for code exclude documentation chunks (README/YAML/JSON)
+  so code isn't crowded out by docs, but still correctly treat non-Python
+  source files (C++, JS, etc.) as real code even though they share the same
+  "raw_block" chunk kind as documentation.
+- Broad/overview queries ("tell me about this repo") bypass top-k similarity
+  search entirely and pull ALL doc/README chunks in the repo, so the answer
+  reflects the whole repo instead of just the 8 highest-scoring chunks.
+
+## Next step
+
+Wire the Next.js frontend's chat page to call POST /api/query (already done)
+and consider adding a "previous chats" feature — see the project handoff doc.

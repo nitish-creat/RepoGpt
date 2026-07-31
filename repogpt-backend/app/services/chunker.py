@@ -21,6 +21,22 @@ TARGET_CHUNK_CHARS = 500
 # Past this point we accept that splitting is safer than an unusably huge chunk.
 MAX_CHUNK_CHARS = 2000
 
+# Phase 3's AST parser only understands Python, so every other language
+# (C++, JS, Java, Go, ...) falls back to _chunk_raw_text and gets tagged
+# kind="raw_block" — the SAME tag genuine documentation (README.md, YAML)
+# gets. Without this distinction, filtering out "raw_block" to avoid docs
+# during a code question also wipes out real C++/JS/etc. source, which was
+# a real bug: a C++ repo's actual .cpp files were being excluded right
+# alongside README.md for any "show me the code" question.
+_DOC_EXTENSIONS = {".md", ".txt", ".json", ".yaml", ".yml"}
+
+
+def _is_doc_extension(file_path: str) -> bool:
+    for ext in _DOC_EXTENSIONS:
+        if file_path.lower().endswith(ext):
+            return True
+    return False
+
 
 @dataclass
 class Chunk:
@@ -50,8 +66,6 @@ def _split_oversized_block(block: CodeBlock) -> list[Chunk]:
         current.append(line)
         current_size = sum(len(l) + 1 for l in current)
 
-        # Prefer to cut on a blank line once we're past the target size —
-        # that's usually a boundary between logical sections of a function.
         if current_size >= TARGET_CHUNK_CHARS and line.strip() == "":
             sub_chunks.append([])
 
@@ -62,15 +76,13 @@ def _split_oversized_block(block: CodeBlock) -> list[Chunk]:
         part_text = "\n".join(part_lines)
         chunks.append(
             Chunk(
-                # Prefixing with the parent name keeps context even when
-                # this piece is retrieved on its own — see Phase 4 notes.
                 text=f"# Part of {block.kind} '{block.name}' in {block.file_path}\n{part_text}",
                 file_path=block.file_path,
                 start_line=block.start_line,
                 end_line=block.end_line,
                 kind=block.kind,
                 name=f"{block.name} (part {i + 1}/{len(sub_chunks)})",
-                metadata={"is_partial": True, "parent_name": block.name},
+                metadata={"is_partial": True, "parent_name": block.name, "is_doc": False},
             )
         )
     return chunks
@@ -79,7 +91,6 @@ def _split_oversized_block(block: CodeBlock) -> list[Chunk]:
 def _chunk_code_block(block: CodeBlock) -> list[Chunk]:
     """A whole function/class from AST parsing -> one or more Chunks."""
     if len(block.source) <= MAX_CHUNK_CHARS:
-        # Fits comfortably (or is only slightly over target) — keep it whole.
         return [
             Chunk(
                 text=block.source,
@@ -88,11 +99,10 @@ def _chunk_code_block(block: CodeBlock) -> list[Chunk]:
                 end_line=block.end_line,
                 kind=block.kind,
                 name=block.name,
-                metadata={"is_partial": False},
+                metadata={"is_partial": False, "is_doc": False},
             )
         ]
 
-    # Genuinely oversized — split, but on logical boundaries.
     return _split_oversized_block(block)
 
 
@@ -102,7 +112,12 @@ def _chunk_raw_text(file_path: str, source_text: str) -> list[Chunk]:
     files, or Python files with syntax errors). Splits by paragraph
     (blank-line-separated blocks) up to MAX_CHUNK_CHARS, which is much
     safer than a fixed character cut for text like Markdown or JSON.
+
+    Every chunk here is tagged "raw_block" regardless of language, but
+    is_doc distinguishes genuine docs/config (README.md, YAML) from real
+    source code in a language we just don't AST-parse yet (C++, JS, ...).
     """
+    is_doc = _is_doc_extension(file_path)
     paragraphs = [p for p in source_text.split("\n\n") if p.strip()]
     chunks: list[Chunk] = []
     buffer: list[str] = []
@@ -121,7 +136,7 @@ def _chunk_raw_text(file_path: str, source_text: str) -> list[Chunk]:
                     end_line=line_cursor - 1,
                     kind="raw_block",
                     name=f"{file_path} (lines {start_line}-{line_cursor - 1})",
-                    metadata={"is_partial": True},
+                    metadata={"is_partial": True, "is_doc": is_doc},
                 )
             )
             buffer, buffer_size = [], 0
@@ -140,7 +155,7 @@ def _chunk_raw_text(file_path: str, source_text: str) -> list[Chunk]:
                 end_line=line_cursor - 1,
                 kind="raw_block",
                 name=f"{file_path} (lines {start_line}-{line_cursor - 1})",
-                metadata={"is_partial": True},
+                metadata={"is_partial": True, "is_doc": is_doc},
             )
         )
 
@@ -161,8 +176,6 @@ def chunk_file(file_path: str, relative_path: str, extension: str) -> list[Chunk
             chunks.extend(_chunk_code_block(block))
         return chunks
 
-    # No structural blocks — either a non-Python file, or Python that
-    # didn't parse. Read raw text and chunk by paragraph instead.
     try:
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             source_text = f.read()
@@ -180,6 +193,15 @@ def chunk_repo(repo_local_path: str) -> list[Chunk]:
     Runs Phase 2 (filtering) + Phase 3 (AST parsing) + Phase 4 (chunking)
     across an entire cloned repo. Returns every chunk ready for Phase 5
     (embedding).
+
+    Also appends ONE special "manifest" chunk listing every file in the
+    repo. This exists because semantic search over code/doc CONTENT
+    cannot reliably answer structural questions like "is there a Jupyter
+    notebook in this repo?" or "how many files are here?" — those aren't
+    questions about what a file *says*, they're questions about what
+    files *exist*. The manifest chunk is a flat list of every ingested
+    file path, tagged is_doc=True so it's included whenever documentation
+    context is relevant (see vector_store.py's overview-query handling).
     """
     source_files = get_source_files(repo_local_path)
     all_chunks: list[Chunk] = []
@@ -189,5 +211,23 @@ def chunk_repo(repo_local_path: str) -> list[Chunk]:
             file_info["path"], file_info["relative_path"], file_info["extension"]
         )
         all_chunks.extend(file_chunks)
+
+    if source_files:
+        manifest_lines = [f["relative_path"] for f in source_files]
+        manifest_text = (
+            f"Full file listing for this repository ({len(manifest_lines)} files total):\n"
+            + "\n".join(manifest_lines)
+        )
+        all_chunks.append(
+            Chunk(
+                text=manifest_text,
+                file_path="__repo_file_manifest__",
+                start_line=1,
+                end_line=len(manifest_lines),
+                kind="file_manifest",
+                name="Repository File Manifest",
+                metadata={"is_doc": True, "is_manifest": True},
+            )
+        )
 
     return all_chunks

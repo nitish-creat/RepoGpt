@@ -5,7 +5,7 @@ Converts text (code chunks OR a user's query) into vectors using a single
 shared embedding model. This is deliberately the ONE place in the codebase
 that touches the embedding model — both ingestion (Phase 5) and querying
 (Phase 7) call through here, so they can never accidentally drift onto
-different models. See Q11 in the revision notes for why that matters.
+different models.
 
 Uses sentence-transformers, which runs locally — no API key, no per-call
 cost, works offline once the model is downloaded the first time.

@@ -30,15 +30,12 @@ def ingest_repo(payload: IngestRequest):
     local_path = clone_result["local_path"]
 
     filtering_summary = get_filtering_summary(local_path)
-
-    # Phases 3+4: AST parse + chunk every source file in the repo
     chunks = chunk_repo(local_path)
-
-    # Phase 5+6: embed every chunk and store in this repo's ChromaDB collection
     storage_result = store_chunks(repo_id, chunks)
 
     return {
         "repo_id": repo_id,
+        "repo_url": payload.repo_url,
         "already_cloned": clone_result["already_cloned"],
         "filtering_summary": filtering_summary,
         "chunks_created": len(chunks),

@@ -17,12 +17,11 @@ def query_repo(payload: QueryRequest):
     """
     Phase 7-11 end to end: embeds the question, searches this repo's
     ChromaDB collection, builds context, calls the LLM, and verifies
-    citations before returning. This is what the chat UI will call.
+    citations before returning. This is what the chat UI calls.
     """
     try:
         result = answer_question(payload.repo_id, payload.question, payload.top_k)
     except ValueError as e:
-        # Raised by search_chunks when the repo hasn't been ingested yet
         raise HTTPException(status_code=404, detail=str(e))
 
     return result

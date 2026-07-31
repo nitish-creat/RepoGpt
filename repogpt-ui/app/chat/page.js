@@ -8,13 +8,16 @@ import {
   Paperclip,
   Braces,
   Send,
-  Copy,
   Info,
   RotateCw,
   ShieldCheck,
   ShieldAlert,
+  Boxes,
+  FileCode2,
 } from "lucide-react";
 import { queryRepo, ApiError } from "@/lib/api";
+import MessageContent from "@/components/MessageContent";
+import { getRepoMessages, setRepoMessages, touchRepoHistory } from "@/lib/chatHistory";
 
 const KnowledgeGraphBackground = dynamic(() => import("@/components/KnowledgeGraphBackground"), {
   ssr: false,
@@ -22,19 +25,11 @@ const KnowledgeGraphBackground = dynamic(() => import("@/components/KnowledgeGra
 });
 
 function ChatContent() {
-  // Restored from sessionStorage on first render (if present) so navigating
-  // to another sidebar tab and back doesn't reset the conversation — each
-  // Next.js route is a separate page component, so plain useState alone
-  // gets wiped the moment this component unmounts.
-  const [messages, setMessages] = useState(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const saved = sessionStorage.getItem("repogpt_chat_messages");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  // IMPORTANT: this must start as [] on both server and client so the
+  // very first render matches (avoiding a hydration mismatch). The actual
+  // localStorage restore happens in a useEffect below, which only runs
+  // client-side, after hydration — see the restore effect further down.
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [lastSources, setLastSources] = useState([]);
@@ -49,19 +44,25 @@ function ChatContent() {
   // straight back to "/", which looked like an unwanted refresh/reset.
   const [repoId, setRepoId] = useState(urlRepoId);
 
+  // ── Restore messages for the active repo (per-repo localStorage key) ──
   useEffect(() => {
     if (urlRepoId) {
-      const previousRepoId = sessionStorage.getItem("repogpt_last_repo_id");
-      if (previousRepoId && previousRepoId !== urlRepoId) {
-        // A different repo was just ingested — start fresh instead of
-        // showing the old repo's conversation under the new context.
-        setMessages([]);
-        sessionStorage.removeItem("repogpt_chat_messages");
-      }
+      // Load this repo's messages from its own localStorage key.
+      // This runs client-side only (useEffect), which is what avoids the
+      // hydration mismatch that a useState initializer reading storage
+      // directly used to cause (§5 point 3).
+      const saved = getRepoMessages(urlRepoId);
+      setMessages(saved);
       setRepoId(urlRepoId);
+      // Keep sessionStorage in sync so the "navigate to /chat without
+      // ?repo_id" fallback below still works.
       sessionStorage.setItem("repogpt_last_repo_id", urlRepoId);
+      // Bump this repo to the top of the history list's "most recently
+      // active" ordering.
+      touchRepoHistory(urlRepoId);
       return;
     }
+    // No repo_id in URL — try the sessionStorage fallback.
     const stored = sessionStorage.getItem("repogpt_last_repo_id");
     if (stored) {
       setRepoId(stored);
@@ -71,9 +72,12 @@ function ChatContent() {
     }
   }, [urlRepoId, router]);
 
+  // ── Persist messages whenever they change (per-repo key) ──
   useEffect(() => {
-    sessionStorage.setItem("repogpt_chat_messages", JSON.stringify(messages));
-  }, [messages]);
+    if (repoId) {
+      setRepoMessages(repoId, messages);
+    }
+  }, [messages, repoId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -124,139 +128,201 @@ function ChatContent() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden">
-      <Sidebar activeHref="/chat" />
+      <Sidebar activeHref="/chat" currentRepoId={repoId} />
 
       <main className="ml-[240px] flex-1 flex h-full">
         {/* Left: Chat */}
         <section className="w-[60%] h-full relative flex flex-col border-r border-white/5">
-          <div className="px-md py-sm border-b border-white/5 flex items-center gap-sm bg-surface/50 backdrop-blur-md">
-            <span className="text-lg">💬</span>
-            <h2 className="text-lg font-semibold">Repo Chat</h2>
-            <span className="flex items-center gap-1 text-xs text-secondary ml-auto font-mono truncate max-w-[200px]">
-              <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse flex-shrink-0" />
+          {/* Header */}
+          <div className="px-md py-3 border-b border-white/5 flex items-center gap-sm bg-surface/60 backdrop-blur-md z-10">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-primary/80 to-secondary/60 flex items-center justify-center">
+              <Boxes size={14} className="text-surface-container-lowest" />
+            </div>
+            <h2 className="text-sm font-semibold text-on-surface">Repo Chat</h2>
+            <span className="flex items-center gap-1.5 text-[11px] text-secondary/70 ml-auto font-mono truncate max-w-[220px]">
+              <span className="w-1.5 h-1.5 rounded-full bg-secondary/60 animate-pulse flex-shrink-0" />
               {repoId}
             </span>
           </div>
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-md space-y-md pb-40">
+          {/* ── Message list ── */}
+          {/* pb-[180px] ensures the last message is fully visible above the
+              fixed input bar + its gradient overlay. The old pb-40 (160px)
+              wasn't enough once the gradient + disclaimer line are included. */}
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-md pt-md pb-[180px]">
             {messages.length === 0 && (
-              <div className="h-full flex items-center justify-center text-on-surface-variant text-sm text-center px-lg">
-                Repo ingested. Ask anything about the code — e.g. "what does this project do?"
+              <div className="h-full flex flex-col items-center justify-center text-center px-lg gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary/20 to-secondary/10 flex items-center justify-center border border-white/5">
+                  <Boxes size={24} className="text-primary/60" />
+                </div>
+                <div>
+                  <p className="text-on-surface/70 text-sm">Repository ingested and ready.</p>
+                  <p className="text-on-surface-variant/50 text-xs mt-1">
+                    Ask anything about the code — structure, logic, or specific files.
+                  </p>
+                </div>
               </div>
             )}
 
-            {messages.map((msg) =>
-              msg.role === "user" ? (
-                <div key={msg.id} className="flex justify-end w-full">
-                  <div className="max-w-[80%] rounded-2xl rounded-tr-none bg-surface-container-high p-sm border border-white/10 text-on-surface">
-                    <p>{msg.text}</p>
+            {/* Conversation turns */}
+            <div className="flex flex-col gap-8">
+              {messages.map((msg) =>
+                msg.role === "user" ? (
+                  /* ── User message ── */
+                  <div key={msg.id} className="flex justify-end w-full">
+                    <div className="max-w-[75%] rounded-2xl rounded-tr-sm bg-surface-container-high/80 px-4 py-3 border border-white/[0.07] text-on-surface text-[14px] leading-relaxed">
+                      <p className="whitespace-pre-wrap">{msg.text}</p>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div key={msg.id} className="flex justify-start w-full">
-                  <div
-                    className={`max-w-[90%] glass-card rounded-2xl rounded-tl-none p-md flex flex-col gap-sm ${
-                      msg.isError ? "border-error/40" : ""
-                    }`}
-                  >
-                    <p className="flex items-center gap-2 font-semibold text-primary text-sm">
-                      🤖 RepoGPT
-                      {msg.verification && (
-                        <span
-                          title={msg.verification.detail || "Citations verified"}
-                          className={`flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded-full ${
-                            msg.verification.verified
-                              ? "text-secondary bg-secondary/10"
-                              : "text-primary bg-primary/10"
-                          }`}
-                        >
-                          {msg.verification.verified ? (
-                            <ShieldCheck size={12} />
-                          ) : (
-                            <ShieldAlert size={12} />
-                          )}
-                          {msg.verification.verified ? "Verified" : "Unverified"}
+                ) : (
+                  /* ── AI message ── */
+                  <div key={msg.id} className="flex justify-start w-full">
+                    <div className="max-w-[88%] flex flex-col gap-3">
+                      {/* Avatar + name + badge row */}
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-primary to-secondary flex items-center justify-center flex-shrink-0 shadow-[0_0_10px_rgba(208,188,255,0.15)]">
+                          <Boxes size={12} className="text-surface-container-lowest" />
+                        </div>
+                        <span className="text-[13px] font-semibold text-primary/90 tracking-tight">
+                          RepoGPT
                         </span>
-                      )}
-                    </p>
-                    <p className={msg.isError ? "text-error" : ""}>{msg.text}</p>
-
-                    {msg.sources && msg.sources.length > 0 && (
-                      <div className="flex flex-col gap-1 mt-1">
-                        <span className="font-mono text-[10px] text-on-surface-variant uppercase tracking-wide">
-                          Sources
-                        </span>
-                        {msg.sources.map((s, i) => (
-                          <div
-                            key={i}
-                            className="flex items-center justify-between px-sm py-1 rounded-lg bg-surface-container-high border border-white/5 font-mono text-xs"
+                        {msg.verification && (
+                          <span
+                            title={msg.verification.detail || "Citations verified"}
+                            className={`inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded-full transition-colors ${
+                              msg.verification.verified
+                                ? "text-secondary/80 bg-secondary/[0.08] border border-secondary/15"
+                                : "text-on-surface-variant/60 bg-surface-container-high/50 border border-white/5"
+                            }`}
                           >
-                            <span className="text-secondary">
-                              {s.file_path}:{s.start_line}-{s.end_line}
-                            </span>
-                            <span className="text-on-surface-variant">
-                              {(s.similarity * 100).toFixed(0)}% match
-                            </span>
-                          </div>
-                        ))}
+                            {msg.verification.verified ? (
+                              <ShieldCheck size={10} />
+                            ) : (
+                              <ShieldAlert size={10} />
+                            )}
+                            {msg.verification.verified ? "Verified" : "Unverified"}
+                          </span>
+                        )}
                       </div>
-                    )}
+
+                      {/* Message body */}
+                      <div
+                        className={`pl-[34px] text-[14px] leading-relaxed ${
+                          msg.isError ? "" : ""
+                        }`}
+                      >
+                        {msg.isError ? (
+                          <p className="text-error/90">{msg.text}</p>
+                        ) : (
+                          <MessageContent text={msg.text} />
+                        )}
+                      </div>
+
+                      {/* Sources — citation chips */}
+                      {msg.sources && msg.sources.length > 0 && (
+                        <div className="pl-[34px] flex flex-col gap-2 mt-1">
+                          <span className="font-mono text-[10px] text-on-surface-variant/50 uppercase tracking-widest">
+                            Sources
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.sources.map((s, i) => (
+                              <span
+                                key={i}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high/60 border border-white/[0.06] font-mono text-[11px] text-on-surface-variant/80 hover:border-secondary/20 hover:text-secondary/80 transition-colors cursor-default"
+                                title={`${s.file_path}:${s.start_line}-${s.end_line} (${(s.similarity * 100).toFixed(1)}% similarity)`}
+                              >
+                                <FileCode2 size={11} className="text-secondary/50 flex-shrink-0" />
+                                <span className="truncate max-w-[180px]">{s.file_path}</span>
+                                <span className="text-on-surface-variant/40">
+                                  :{s.start_line}
+                                </span>
+                                <span className="text-on-surface-variant/30 text-[10px]">
+                                  {(s.similarity * 100).toFixed(0)}%
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              )}
+
+              {/* Thinking indicator */}
+              {thinking && (
+                <div className="flex justify-start w-full">
+                  <div className="max-w-[88%] flex flex-col gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-primary to-secondary flex items-center justify-center flex-shrink-0 shadow-[0_0_10px_rgba(208,188,255,0.15)]">
+                        <Boxes size={12} className="text-surface-container-lowest" />
+                      </div>
+                      <span className="text-[13px] font-semibold text-primary/90 tracking-tight">
+                        RepoGPT
+                      </span>
+                    </div>
+                    <div className="pl-[34px] flex items-center gap-3">
+                      <div className="flex gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary/60 animate-[thinking-dot_1.4s_ease-in-out_infinite]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary/60 animate-[thinking-dot_1.4s_ease-in-out_0.2s_infinite]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary/60 animate-[thinking-dot_1.4s_ease-in-out_0.4s_infinite]" />
+                      </div>
+                      <span className="text-on-surface-variant/50 text-[13px]">
+                        Searching the knowledge graph…
+                      </span>
+                    </div>
                   </div>
                 </div>
-              )
-            )}
-
-            {thinking && (
-              <div className="flex justify-start w-full">
-                <div className="max-w-[90%] glass-card rounded-2xl rounded-tl-none p-md flex items-center gap-sm">
-                  <RotateCw size={18} className="text-primary animate-spin" />
-                  <span className="text-primary/80 text-sm">Searching the knowledge graph...</span>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          {/* Input */}
-          <div className="absolute bottom-0 left-0 w-full p-md bg-gradient-to-t from-[#0a0e1a] via-[#0a0e1a]/90 to-transparent">
-            <div className="glass-panel rounded-xl p-xs flex flex-col gap-xs shadow-[0_0_20px_rgba(139,92,246,0.1)] focus-within:shadow-[0_0_30px_rgba(139,92,246,0.2)] transition-shadow">
-              <div className="px-sm pt-sm">
-                <textarea
-                  rows={1}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Ask about the repository, code structure, or logic..."
-                  className="w-full bg-transparent border-none focus:ring-0 focus:outline-none placeholder-on-surface-variant/50 resize-none h-12"
-                />
-              </div>
-              <div className="flex items-center justify-between px-xs pb-xs">
-                <div className="flex gap-xs">
+          {/* ── Input bar ── */}
+          {/* Fully opaque from-color + taller gradient ensures no content
+              peeks through behind the input area. */}
+          <div className="absolute bottom-0 left-0 w-full z-20">
+            <div className="h-8 bg-gradient-to-t from-[#0a0e1a] to-transparent pointer-events-none" />
+            <div className="bg-[#0a0e1a] px-md pb-md pt-1">
+              <div className="glass-panel rounded-xl p-xs flex flex-col gap-xs shadow-[0_0_20px_rgba(139,92,246,0.08)] focus-within:shadow-[0_0_30px_rgba(139,92,246,0.18)] transition-shadow">
+                <div className="px-sm pt-sm">
+                  <textarea
+                    rows={1}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder="Ask about the repository, code structure, or logic..."
+                    className="w-full bg-transparent border-none focus:ring-0 focus:outline-none placeholder-on-surface-variant/40 resize-none h-12 text-[14px]"
+                  />
+                </div>
+                <div className="flex items-center justify-between px-xs pb-xs">
+                  <div className="flex gap-xs">
+                    <button
+                      title="Attach Context (coming soon)"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant/40 hover:text-secondary hover:bg-surface-container transition-colors"
+                    >
+                      <Paperclip size={16} />
+                    </button>
+                    <button
+                      title="Reference File (coming soon)"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant/40 hover:text-secondary hover:bg-surface-container transition-colors"
+                    >
+                      <Braces size={16} />
+                    </button>
+                  </div>
                   <button
-                    title="Attach Context (coming soon)"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-secondary hover:bg-surface-container transition-colors"
+                    onClick={handleSend}
+                    disabled={!input.trim() || thinking}
+                    className="w-8 h-8 rounded-lg bg-primary-container text-on-primary-container flex items-center justify-center hover:brightness-110 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
                   >
-                    <Paperclip size={18} />
-                  </button>
-                  <button
-                    title="Reference File (coming soon)"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-secondary hover:bg-surface-container transition-colors"
-                  >
-                    <Braces size={18} />
+                    <Send size={14} />
                   </button>
                 </div>
-                <button
-                  onClick={handleSend}
-                  disabled={!input.trim() || thinking}
-                  className="w-8 h-8 rounded-lg bg-primary-container text-on-primary-container flex items-center justify-center hover:brightness-110 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Send size={16} />
-                </button>
               </div>
-            </div>
-            <div className="text-center mt-xs">
-              <span className="font-mono text-[10px] text-on-surface-variant/40">
-                AI can make mistakes. Verify critical code.
-              </span>
+              <div className="text-center mt-1.5">
+                <span className="font-mono text-[10px] text-on-surface-variant/25">
+                  AI can make mistakes. Verify critical code.
+                </span>
+              </div>
             </div>
           </div>
         </section>
@@ -297,6 +363,14 @@ function ChatContent() {
           </div>
         </section>
       </main>
+
+      {/* Thinking-dot animation — defined inline to avoid touching globals.css */}
+      <style jsx global>{`
+        @keyframes thinking-dot {
+          0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+          40% { opacity: 1; transform: scale(1.1); }
+        }
+      `}</style>
     </div>
   );
 }

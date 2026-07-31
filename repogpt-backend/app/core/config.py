@@ -47,6 +47,11 @@ class Settings(BaseSettings):
         ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".cpp", ".c",
         ".h", ".hpp", ".go", ".rs", ".rb", ".php", ".html", ".css",
         ".md", ".json", ".yaml", ".yml",
+        # Added after a real bug: these were being silently filtered out
+        # during ingestion, so the AI would say "I don't have information"
+        # about files it had literally never seen.
+        ".ipynb", ".sql", ".sh", ".kt", ".swift", ".dart", ".scala",
+        ".cs", ".vue", ".svelte", ".r", ".m", ".txt",
     }
 
     max_file_size_kb: int = 500  # skip freakishly large generated files

@@ -26,6 +26,8 @@ STRICT RULES:
 5. If the user asks to see code, for an implementation, or "how does X work", you MUST include the actual
    code from the context in a code block — do not just describe it in prose. Only fall back to a prose-only
    answer if no matching function/class code exists in the context (e.g. the question is about documentation).
+6. If the question is broad (e.g. "tell me about this repo"), the context contains chunks from MANY files —
+   synthesize across all of them into a coherent overview rather than only describing the first one.
 """
 
 
@@ -33,8 +35,7 @@ def _assemble_context(matches: list[dict]) -> str:
     """
     Phase 9: Turns raw search matches into a labeled context block the
     LLM can cite from. Each chunk is tagged with its file path + line
-    range up front — this is what makes citation possible in Phase 10/11
-    (see Q14 in the revision notes for why this matters).
+    range up front — this is what makes citation possible in Phase 10/11.
 
     Stops adding chunks once settings.max_context_chars is reached —
     matches are already sorted by relevance (most relevant first), so
@@ -67,8 +68,8 @@ Answer the question using only the context above. Cite sources in the [source: f
 def _call_llm(question: str, context: str) -> str:
     """
     Phase 10: Sends the assembled context + question to a local Ollama
-    model. temperature is kept low (see Q7) to reduce creative filling-in
-    of gaps — we want factual, not imaginative, answers here.
+    model. temperature is kept low to reduce creative filling-in of
+    gaps — we want factual, not imaginative, answers here.
     """
     response = ollama.chat(
         model=settings.ollama_model,
@@ -79,8 +80,8 @@ def _call_llm(question: str, context: str) -> str:
         options={
             "temperature": 0.15,
             "num_predict": 600,  # caps response length — long unbounded
-            # generations were a big part of the slowness; 600 tokens is
-            # generous enough for a code explanation with citations.
+            # generations were a big part of earlier slowness; 600 tokens
+            # is generous enough for a code explanation with citations.
         },
     )
     return response["message"]["content"]
@@ -94,11 +95,6 @@ def _verify_citations(answer: str, matches: list[dict]) -> dict:
     Phase 11: Anti-hallucination check. Extracts every [source: ...]
     citation the LLM used and confirms it matches one of the chunks we
     ACTUALLY retrieved and gave it — not something invented.
-
-    This doesn't verify the prose is true, only that every citation
-    points to a real, retrieved chunk. That's still a strong signal:
-    an LLM that's making things up tends to also fabricate or drop
-    citations, which this catches.
     """
     real_sources = {
         (m["metadata"]["file_path"], int(m["metadata"]["start_line"]), int(m["metadata"]["end_line"]))
@@ -131,9 +127,9 @@ def _verify_citations(answer: str, matches: list[dict]) -> dict:
 
 def answer_question(repo_id: str, question: str, top_k: int = 8) -> dict:
     """
-    Full query pipeline: Phase 7-8 (search_chunks, already built) ->
-    Phase 9 (assemble context) -> Phase 10 (call LLM) -> Phase 11 (verify).
-    This is the single function the /api/query endpoint will call.
+    Full query pipeline: Phase 7-8 (search_chunks) -> Phase 9 (assemble
+    context) -> Phase 10 (call LLM) -> Phase 11 (verify). This is the
+    single function the /api/query endpoint calls.
     """
     matches = search_chunks(repo_id, question, top_k=top_k)
 

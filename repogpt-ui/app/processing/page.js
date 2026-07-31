@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { FolderArchive, CheckCircle2, RotateCw, Circle, XCircle, AlertTriangle } from "lucide-react";
 import { ingestRepo, ApiError } from "@/lib/api";
+import { upsertRepoHistory } from "@/lib/chatHistory";
 
 const ParticleBackground = dynamic(() => import("@/components/ParticleBackground"), {
   ssr: false,
@@ -60,6 +61,9 @@ function ProcessingContent() {
         // repo context even when navigated to without the ?repo_id= param —
         // see the "sidebar navigation causes a reset" fix in chat/page.js.
         sessionStorage.setItem("repogpt_last_repo_id", data.repo_id);
+        // Record this repo in the persistent history list so the sidebar's
+        // "Previous Chats" section can display it across browser sessions.
+        upsertRepoHistory({ repo_id: data.repo_id, repo_url: repoUrl });
         setTimeout(() => {
           if (!cancelled) {
             router.push(`/chat?repo_id=${encodeURIComponent(data.repo_id)}`);
