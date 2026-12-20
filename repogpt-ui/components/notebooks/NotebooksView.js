@@ -17,6 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import Sidebar from "@/components/Sidebar";
 import UserMenu from "@/components/UserMenu";
 import {
   ApiError,
@@ -28,23 +29,14 @@ import {
 
 const MAX_NOTEBOOKS = 10;
 
-function formatRelativeDate(isoString) {
+function formatUpdatedDate(isoString) {
   if (!isoString) return "";
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return "";
-  const diffMs = Date.now() - date.getTime();
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return date.toLocaleDateString();
+  return date.toISOString().slice(0, 10);
 }
 
 function NotebookFormModal({
-  open,
   mode,
   initialTitle = "",
   initialDescription = "",
@@ -55,27 +47,14 @@ function NotebookFormModal({
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
-  const inputRef = useRef(null);
 
   useEffect(() => {
-    if (open) {
-      setTitle(initialTitle);
-      setDescription(initialDescription);
-      const t = setTimeout(() => inputRef.current?.focus(), 20);
-      return () => clearTimeout(t);
-    }
-  }, [open, initialTitle, initialDescription]);
-
-  useEffect(() => {
-    if (!open) return;
     function onKeyDown(e) {
       if (e.key === "Escape" && !submitting) onClose();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, submitting, onClose]);
-
-  if (!open) return null;
+  }, [submitting, onClose]);
 
   function handleFormSubmit(e) {
     e.preventDefault();
@@ -132,10 +111,10 @@ function NotebookFormModal({
               Title
             </label>
             <input
-              ref={inputRef}
               id="notebook-title-input"
               type="text"
               required
+              autoFocus
               maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -150,7 +129,8 @@ function NotebookFormModal({
               htmlFor="notebook-desc-input"
               className="block text-sm font-medium text-[#dfe2f3] mb-1.5"
             >
-              Description <span className="text-[#958ea0] font-normal">(optional)</span>
+              Description{" "}
+              <span className="text-[#958ea0] font-normal">(optional)</span>
             </label>
             <textarea
               id="notebook-desc-input"
@@ -181,7 +161,9 @@ function NotebookFormModal({
               {submitting && (
                 <Loader2 size={16} className="animate-spin" aria-hidden="true" />
               )}
-              <span>{mode === "rename" ? "Save changes" : "Create notebook"}</span>
+              <span>
+                {mode === "rename" ? "Save changes" : "Create notebook"}
+              </span>
             </button>
           </div>
         </form>
@@ -194,20 +176,26 @@ export default function NotebooksView({
   initialNotebooks = null,
   initialLoading = null,
   initialError = "",
+  initialOpenCreate = false,
 } = {}) {
-  const hasInitialData = initialNotebooks !== null || initialLoading !== null || Boolean(initialError);
+  const hasInitialData =
+    initialNotebooks !== null ||
+    initialLoading !== null ||
+    Boolean(initialError);
   const [notebooks, setNotebooks] = useState(initialNotebooks ?? []);
   const [loading, setLoading] = useState(initialLoading ?? true);
   const [error, setError] = useState(initialError || "");
-  const [mounted, setMounted] = useState(false);
+  const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
   // Create / Rename modal state
-  const [modalMode, setModalMode] = useState(null); // null | "create" | "rename"
+  const [modalMode, setModalMode] = useState(
+    initialOpenCreate ? "create" : null
+  );
   const [editingNotebook, setEditingNotebook] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState("");
 
-  // Portal kebab dropdown state (same pattern as Sidebar.js)
+  // Portal kebab dropdown state
   const [menuOpenId, setMenuOpenId] = useState(null);
   const [menuPos, setMenuPos] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -216,11 +204,10 @@ export default function NotebooksView({
   const confirmTimerRef = useRef(null);
 
   const loadNotebooks = useCallback(async () => {
-    setLoading(true);
-    setError("");
     try {
       const data = await listNotebooks();
       setNotebooks(Array.isArray(data) ? data : []);
+      setError("");
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -233,14 +220,18 @@ export default function NotebooksView({
   }, []);
 
   useEffect(() => {
-    setMounted(true);
-    if (!hasInitialData) {
-      loadNotebooks();
-    }
+    if (hasInitialData) return undefined;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadNotebooks();
+    });
+    return () => {
+      active = false;
+    };
   }, [hasInitialData, loadNotebooks]);
 
   useEffect(() => {
-    if (!menuOpenId) return;
+    if (!menuOpenId) return undefined;
     function handleClickOutside(e) {
       if (
         dropdownRef.current &&
@@ -302,6 +293,7 @@ export default function NotebooksView({
         const created = await createNotebook({ title, description });
         setNotebooks((prev) => [created, ...prev]);
       }
+      setSidebarRefreshKey((k) => k + 1);
       setModalMode(null);
       setEditingNotebook(null);
     } catch (err) {
@@ -328,6 +320,7 @@ export default function NotebooksView({
       try {
         await deleteNotebook(notebookId);
         setNotebooks((prev) => prev.filter((nb) => nb.id !== notebookId));
+        setSidebarRefreshKey((k) => k + 1);
         setMenuOpenId(null);
         setConfirmDeleteId(null);
       } catch (err) {
@@ -348,11 +341,21 @@ export default function NotebooksView({
     }
   }
 
-  const activeMenuNotebook = notebooks.find((nb) => nb.id === menuOpenId) || null;
+  const activeMenuNotebook =
+    notebooks.find((nb) => nb.id === menuOpenId) || null;
   const atNotebookLimit = notebooks.length >= MAX_NOTEBOOKS;
 
   return (
-    <div className="min-h-screen bg-[#07070D] text-[#dfe2f3] flex flex-col relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#07070D] text-[#dfe2f3] flex flex-col relative overflow-x-hidden lg:pl-[240px]">
+      <Sidebar
+        activeHref="/app"
+        onNewNotebook={openCreateModal}
+        onNotebookDeleted={(deletedId) =>
+          setNotebooks((prev) => prev.filter((nb) => nb.id !== deletedId))
+        }
+        refreshKey={sidebarRefreshKey}
+      />
+
       {/* Ambient background glow */}
       <div
         className="pointer-events-none fixed -top-32 left-1/2 -translate-x-1/2 w-[780px] h-[340px] bg-gradient-to-b from-[#7c5cff]/18 via-[#5de6ff]/8 to-transparent blur-[120px] rounded-full"
@@ -365,7 +368,7 @@ export default function NotebooksView({
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/"
-              className="flex items-center gap-2.5 shrink-0 rounded-lg p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="flex lg:hidden items-center gap-2.5 shrink-0 rounded-lg p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               aria-label="RepoGPT Home"
             >
               <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center border border-primary/30 shadow-[0_0_12px_rgba(208,188,255,0.2)]">
@@ -375,9 +378,8 @@ export default function NotebooksView({
                 RepoGPT
               </span>
             </Link>
-            <span className="text-white/20 hidden sm:inline">/</span>
             <span className="text-sm font-medium text-[#cbc3d7] hidden sm:inline truncate">
-              Notebooks
+              Notebooks Workspace
             </span>
           </div>
 
@@ -461,7 +463,10 @@ export default function NotebooksView({
             <p className="text-sm text-[#cbc3d7] mb-6">{error}</p>
             <button
               type="button"
-              onClick={loadNotebooks}
+              onClick={() => {
+                setLoading(true);
+                loadNotebooks();
+              }}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-medium text-white transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <RefreshCw size={16} aria-hidden="true" />
@@ -499,9 +504,9 @@ export default function NotebooksView({
             {notebooks.map((nb) => {
               const sourceCount =
                 typeof nb.source_count === "number" ? nb.source_count : null;
-              const updatedLabel = mounted
-                ? formatRelativeDate(nb.updated_at || nb.created_at)
-                : "";
+              const updatedLabel = formatUpdatedDate(
+                nb.updated_at || nb.created_at
+              );
 
               return (
                 <article
@@ -571,7 +576,7 @@ export default function NotebooksView({
         )}
       </main>
 
-      {/* Portal-based Kebab Menu (matches Sidebar.js pattern) */}
+      {/* Portal-based Kebab Menu */}
       {activeMenuNotebook &&
         menuPos &&
         typeof document !== "undefined" &&
@@ -629,29 +634,31 @@ export default function NotebooksView({
           document.body
         )}
 
-      {/* Footer with muted Legacy route link */}
+      {/* Clean Footer */}
       <footer className="relative z-10 border-t border-white/[0.08] py-5">
-        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-[#958ea0]">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-3 text-sm text-[#958ea0]">
           <span>RepoGPT Workspace</span>
           <Link
-            href="/legacy"
-            className="text-sm text-[#958ea0] hover:text-[#dfe2f3] underline underline-offset-4 decoration-white/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+            href="/"
+            className="text-sm text-[#958ea0] hover:text-[#dfe2f3] transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            Legacy repo chat (temporary)
+            Overview
           </Link>
         </div>
       </footer>
 
-      <NotebookFormModal
-        open={modalMode !== null}
-        mode={modalMode || "create"}
-        initialTitle={editingNotebook?.title || ""}
-        initialDescription={editingNotebook?.description || ""}
-        onClose={() => !submitting && setModalMode(null)}
-        onSubmit={handleModalSubmit}
-        submitting={submitting}
-        error={modalError}
-      />
+      {modalMode !== null && (
+        <NotebookFormModal
+          key={`${modalMode}-${editingNotebook?.id || "new"}`}
+          mode={modalMode}
+          initialTitle={editingNotebook?.title || ""}
+          initialDescription={editingNotebook?.description || ""}
+          onClose={() => !submitting && setModalMode(null)}
+          onSubmit={handleModalSubmit}
+          submitting={submitting}
+          error={modalError}
+        />
+      )}
     </div>
   );
 }

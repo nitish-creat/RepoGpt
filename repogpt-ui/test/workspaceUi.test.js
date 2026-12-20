@@ -1,0 +1,199 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({
+    auth: {
+      getSession: async () => ({ data: { session: { access_token: "tok" } } }),
+      getUser: async () => ({ data: { user: { email: "dev@example.com" } } }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: vi.fn() } } }),
+    },
+  }),
+}));
+
+import SourceStatusChip from "@/components/notebooks/SourceStatusChip";
+import SourcesPane from "@/components/notebooks/SourcesPane";
+import ChatPane from "@/components/notebooks/ChatPane";
+import CitationDrawer, {
+  computeDisplayWindow,
+  extractDocumentPageSection,
+} from "@/components/notebooks/CitationDrawer";
+
+describe("SourceStatusChip", () => {
+  it("renders every source lifecycle status cleanly", () => {
+    for (const status of ["pending", "processing", "ready", "failed"]) {
+      const html = renderToStaticMarkup(
+        React.createElement(SourceStatusChip, { status })
+      );
+      expect(html).toContain(`data-status="${status}"`);
+    }
+  });
+});
+
+describe("SourcesPane", () => {
+  it("renders processing progress bar, ready toggle, and failed Remove & retry", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SourcesPane, {
+        sources: [
+          {
+            id: "s-proc",
+            type: "repo",
+            title: "psf/requests",
+            status: "processing",
+            progress: 45,
+            enabled: true,
+            stats: {},
+          },
+          {
+            id: "s-ready",
+            type: "document",
+            title: "spec.pdf",
+            status: "ready",
+            progress: 100,
+            enabled: true,
+            stats: { pages: 3, chunks: 5 },
+          },
+          {
+            id: "s-fail",
+            type: "repo",
+            title: "org/broken",
+            status: "failed",
+            progress: 10,
+            error: "Clone timeout",
+            enabled: true,
+            stats: {},
+          },
+        ],
+        loading: false,
+        error: "",
+        actionError: "",
+        isVisibleOnMobile: true,
+      })
+    );
+
+    expect(html).toContain("psf/requests");
+    expect(html).toContain("Indexing a large repo can take a few minutes (45%)");
+    expect(html).toContain("3 pages · 5 chunks");
+    expect(html).toContain("Clone timeout");
+    expect(html).toContain("Remove &amp; retry");
+  });
+});
+
+describe("ChatPane", () => {
+  it("disables composer with Add and enable a source first when no active sources", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ChatPane, {
+        messages: [],
+        loading: false,
+        error: "",
+        chatError: null,
+        sending: false,
+        hasActiveSources: false,
+        multiSourceEnabled: false,
+        isVisibleOnMobile: true,
+      })
+    );
+
+    expect(html).toContain("Add and enable a source first");
+    expect(html).toContain("Give me an overview");
+  });
+
+  it("renders optimistic user bubble, thinking indicator, verification badge, citations, and 429 error", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ChatPane, {
+        messages: [
+          {
+            id: "m-1",
+            role: "user",
+            content: "Where is auth handled?",
+            _optimistic: true,
+          },
+          {
+            id: "m-2",
+            role: "assistant",
+            content: "Handled in `auth.py`.",
+            verification: { verified: true, reason: "ok" },
+            citations: [
+              {
+                source_id: "s-1",
+                source_title: "psf/requests",
+                source_type: "repo",
+                file_path: "auth.py",
+                start_line: 10,
+                end_line: 25,
+                verified: true,
+              },
+              {
+                source_id: "s-2",
+                source_title: "spec.pdf",
+                source_type: "document",
+                file_path: "spec.pdf",
+                page: 3,
+                start_line: 3,
+                end_line: 3,
+                verified: true,
+              },
+            ],
+          },
+        ],
+        loading: false,
+        error: "",
+        chatError: {
+          message: "Daily limit reached, try again tomorrow",
+          retryable: false,
+        },
+        sending: true,
+        hasActiveSources: true,
+        multiSourceEnabled: true,
+        isVisibleOnMobile: true,
+      })
+    );
+
+    expect(html).toContain("Where is auth handled?");
+    expect(html).toContain("Verified");
+    expect(html).toContain("psf/requests · auth.py:10-25");
+    expect(html).toContain("spec.pdf · p.3");
+    expect(html).toContain("Thinking and verifying citations");
+    expect(html).toContain("Daily limit reached, try again tomorrow");
+  });
+});
+
+describe("CitationDrawer & helpers", () => {
+  it("computes bounded display windows around cited range for huge files", () => {
+    const win = computeDisplayWindow(5000, 1200, 1225, false);
+    expect(win.truncated).toBe(true);
+    expect(win.sliceStart).toBeLessThanOrEqual(1199);
+    expect(win.sliceEnd).toBeGreaterThanOrEqual(1225);
+    expect(win.sliceEnd - win.sliceStart).toBeLessThanOrEqual(450);
+  });
+
+  it("extracts exact page/section text for document citations", () => {
+    const text = "--- Page 1 ---\nIntro here\n\n--- Page 2 ---\nTarget details";
+    expect(extractDocumentPageSection(text, 2)).toEqual({
+      pageNumber: 2,
+      text: "Target details",
+    });
+  });
+
+  it("renders open drawer metadata for a selected citation", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(CitationDrawer, {
+        citation: {
+          source_id: "src-1",
+          source_title: "nitish/repo",
+          source_type: "repo",
+          file_path: "app/auth.py",
+          start_line: 12,
+          end_line: 24,
+        },
+        onClose: () => {},
+      })
+    );
+
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain("app/auth.py");
+    expect(html).toContain("L12-L24");
+    expect(html).toContain("nitish/repo");
+  });
+});
