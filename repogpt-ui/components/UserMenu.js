@@ -22,32 +22,29 @@ export function useAuthUser() {
     let active = true;
     let subscription = null;
 
-    try {
-      const supabase = createClient();
-      supabase.auth
-        .getUser()
-        .then(({ data }) => {
-          if (active) {
-            setUser(data?.user ?? null);
-            setLoading(false);
+    Promise.resolve()
+      .then(() => {
+        const supabase = createClient();
+        const { data: listener } = supabase.auth.onAuthStateChange(
+          (_event, session) => {
+            if (active) {
+              setUser(session?.user ?? null);
+              setLoading(false);
+            }
           }
-        })
-        .catch(() => {
-          if (active) setLoading(false);
-        });
-
-      const { data: listener } = supabase.auth.onAuthStateChange(
-        (_event, session) => {
-          if (active) {
-            setUser(session?.user ?? null);
-            setLoading(false);
-          }
+        );
+        subscription = listener?.subscription ?? null;
+        return supabase.auth.getUser();
+      })
+      .then(({ data }) => {
+        if (active) {
+          setUser(data?.user ?? null);
+          setLoading(false);
         }
-      );
-      subscription = listener?.subscription ?? null;
-    } catch {
-      if (active) setLoading(false);
-    }
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
