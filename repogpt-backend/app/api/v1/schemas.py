@@ -134,3 +134,54 @@ class NoteResponse(BaseModel):
     origin_message_id: Optional[uuid.UUID]
     created_at: datetime
     updated_at: datetime
+
+
+class RepoSourceCreate(BaseModel):
+    github_url: str = Field(..., min_length=1, max_length=500)
+
+
+class IngestAcceptedResponse(BaseModel):
+    source_id: uuid.UUID
+    job_id: uuid.UUID
+
+
+class SourceStatusResponse(BaseModel):
+    status: str
+    progress: int
+    error: Optional[str] = None
+    stats: dict[str, Any] = Field(default_factory=dict)
+
+
+class SourceFileResponse(BaseModel):
+    file_path: str
+    content: str
+    language: Optional[str] = None
+    size: int
+    line_count: int
+
+
+class ChatHistoryTurn(BaseModel):
+    role: str = Field(..., min_length=1, max_length=20)
+    text: Optional[str] = Field(default=None, max_length=4000)
+    content: Optional[str] = Field(default=None, max_length=4000)
+
+
+class ChatQueryRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=4000)
+    history: list[ChatHistoryTurn] = Field(default_factory=list, max_length=20)
+    top_k: int = Field(default=8, ge=1, le=20)
+
+    @field_validator("question")
+    @classmethod
+    def strip_question(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Question cannot be empty")
+        return cleaned
+
+
+class ChatQueryResponse(BaseModel):
+    message_id: uuid.UUID
+    answer: str
+    citations: list[dict[str, Any]]
+    verification: dict[str, Any]

@@ -58,6 +58,11 @@ def SessionLocal() -> Session:
     return _SessionLocal()
 
 
+def get_session_factory():
+    """FastAPI dependency returning a session factory for background jobs."""
+    return SessionLocal
+
+
 def get_db() -> Generator[Session, None, None]:
     """FastAPI dependency yielding a DB session, or 503 if DB is not configured."""
     if _ensure_engine() is None or _SessionLocal is None:

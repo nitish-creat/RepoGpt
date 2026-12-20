@@ -130,6 +130,16 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 10
 
+    # Notebook ingestion & workspace limits (Day 3)
+    max_sources_per_notebook: int = 5
+    max_active_jobs_per_user: int = 1
+    max_repo_mb: int = 50
+    max_repo_files: int = 2000
+    max_repo_file_bytes: int = 1_048_576
+    embedding_dimension: int = 768
+    daily_query_limit: int = 50
+    legacy_routes_enabled: bool = True
+
     # Model default is strictly all-mpnet-base-v2. Changing this breaks existing vectors.
     embedding_model: str = "all-mpnet-base-v2"
 
