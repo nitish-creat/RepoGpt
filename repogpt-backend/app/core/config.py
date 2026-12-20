@@ -66,6 +66,25 @@ class Settings(BaseSettings):
     groq_api_key: Optional[str] = None
     groq_model: str = "llama-3.3-70b-versatile"
 
+    # Database & Auth (Day 1 Foundation)
+    database_url: Optional[str] = None
+    supabase_url: Optional[str] = None
+    supabase_jwt_secret: Optional[str] = None
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @property
+    def is_database_configured(self) -> bool:
+        if not self.database_url:
+            return False
+        low = self.database_url.strip().lower()
+        if not low or low.startswith("your_") or low.startswith("<") or "password@" in low:
+            return False
+        return True
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
     # Backward-compatible aliases for storage paths:
     # Both new names (REPOS_STORAGE_DIR, CHROMA_PERSIST_DIRECTORY, DOCUMENTS_STORAGE_DIR)
     # and legacy names (REPO_STORAGE_PATH, CHROMA_DB_PATH, DOCUMENT_STORAGE_PATH) are supported.
