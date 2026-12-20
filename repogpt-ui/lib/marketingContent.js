@@ -89,10 +89,10 @@ export const FEATURES = [
   },
   {
     id: "explorer",
-    title: "In-Browser Code Canvas",
+    title: "Cited Source Viewer",
     description:
-      "Explore indexed folders natively with split-diff overlays, jump-to-definition, and multi-file referencing without cloning hundreds of gigabytes.",
-    badge: "Zero-clone folder tree",
+      "Click any citation chip to inspect matching repository lines or extracted document pages directly inside your notebook workspace.",
+    badge: "Line & page viewer",
     accent: "primary",
   },
   {
@@ -108,27 +108,27 @@ export const FEATURES = [
 export const HOW_IT_WORKS_STEPS = [
   {
     step: 1,
-    title: "Paste a Repo URL",
+    title: "Add Repos & Docs",
     description:
-      "Provide any public or private GitHub, GitLab, or Bitbucket link. Drag in architectural PDFs, PRDs, or OpenAPI schemas.",
+      "Create a notebook and combine public GitHub repositories alongside PDF, DOCX, TXT, or Markdown specs.",
     badge: "https://github.com/vllm-project/vllm",
     color: "text-secondary",
     bgColor: "bg-secondary/20",
   },
   {
     step: 2,
-    title: "AST & Vector Synthesis",
+    title: "Semantic & AST Indexing",
     description:
-      "RepoGPT parses call hierarchies, symbol signatures, and cross-crate links into a real-time semantic query graph in under 30 seconds.",
-    badge: "Indexing symbols: 100% Complete",
+      "RepoGPT parses AST code symbols, extracts document pages, and indexes 768-dim vectors in PostgreSQL/pgvector.",
+    badge: "Indexing sources: 100% Complete",
     color: "text-primary",
     bgColor: "bg-primary/20",
   },
   {
     step: 3,
-    title: "Ask & Verify Code",
+    title: "Ask, Cite & Save Notes",
     description:
-      "Query system interactions, trace bugs across microservices, generate tests, and step through algorithms with exact line citations.",
+      "Toggle active sources, chat across your notebook with verified file/page citations, and save insights as notes.",
     badge: "Direct citation pinned ✓",
     color: "text-tertiary",
     bgColor: "bg-tertiary/20",
@@ -176,13 +176,13 @@ export const FAQ_ITEMS = [
     id: "faq-1",
     question: "Is RepoGPT free to use?",
     answer:
-      "Yes. The community tier is completely free and allows you to index unlimited public GitHub repositories, run up to 250 verified citation queries daily, and analyze PDF, DOCX, TXT, or Markdown specs without entering a payment method.",
+      "Yes. You can create isolated notebooks combining public GitHub repositories and PDF, DOCX, TXT, or Markdown specs with verified file and page citations.",
   },
   {
     id: "faq-2",
-    question: "Which repository hosts and formats are supported?",
+    question: "Which sources and formats are supported?",
     answer:
-      "RepoGPT natively connects with GitHub, GitLab, Bitbucket, and self-hosted Enterprise instances via OAuth or access tokens. We parse 40+ programming languages (including Rust, Go, Python, TypeScript, Java, and C/C++) along with markdown documentation, OpenAPI schemas, and PDF architectural specs.",
+      "Notebooks support public https://github.com repositories (Python AST + multi-language code/text chunking) alongside PDF, DOCX, TXT, and Markdown documents.",
   },
   {
     id: "faq-3",
