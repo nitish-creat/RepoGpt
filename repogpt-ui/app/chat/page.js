@@ -81,7 +81,7 @@ function ChatContent() {
       setRepoId(stored);
       router.replace(`/chat?repo_id=${encodeURIComponent(stored)}`);
     } else {
-      router.replace("/app");
+      router.replace("/legacy");
     }
   }, [urlRepoId, router]);
 
