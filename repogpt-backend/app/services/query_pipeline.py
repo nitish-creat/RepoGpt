@@ -12,7 +12,6 @@ import re
 
 from app.core.config import settings
 from app.services import llm
-from app.services.vector_store import search_chunks
 
 
 SYSTEM_PROMPT = """You are RepoGPT, an intelligent code assistant helping a developer understand, evaluate, and improve a repository.
@@ -242,8 +241,7 @@ def answer_from_matches(
 ) -> dict:
     """
     Runs Phase 9 (context assembly) -> Phase 10 (llm.generate) ->
-    Phase 11 (citation verification) over pre-retrieved chunks.
-    Shared by both legacy /api/query and v1 notebook /chat.
+    Phase 11 (citation verification) over pre-retrieved pgvector chunks.
     """
     if not matches:
         empty_msg = (
@@ -277,30 +275,4 @@ def answer_from_matches(
         ],
         "citations": citations,
         "verification": verification,
-    }
-
-
-def answer_question(
-    repo_id: str,
-    question: str,
-    top_k: int = 8,
-    history: list[dict] | None = None,
-) -> dict:
-    """
-    Full query pipeline: Phase 7-8 (search_chunks) -> Phase 9 (assemble
-    context) -> Phase 10 (call LLM) -> Phase 11 (verify). This is the
-    single function the /api/query endpoint calls.
-    """
-    is_document = repo_id.startswith("doc_")
-    matches = search_chunks(repo_id, question, top_k=top_k)
-    result = answer_from_matches(
-        matches,
-        question,
-        is_document=is_document,
-        history=history,
-    )
-    return {
-        "answer": result["answer"],
-        "sources": result["sources"],
-        "verification": result["verification"],
     }

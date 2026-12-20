@@ -112,24 +112,19 @@ def test_build_prompt_includes_recent_history():
     assert "How can I improve it?" in prompt
 
 
-def test_query_endpoint_forwards_history(client):
-    with patch("app.routers.query.answer_question") as mock_answer:
-        mock_answer.return_value = {
-            "answer": "Follow-up answer",
-            "sources": [],
-            "verification": {"verified": False, "reason": "no_citations", "detail": "none"},
-        }
-        resp = client.post(
-            "/api/query",
-            json={
-                "repo_id": "doc_abc",
-                "question": "Follow up?",
-                "history": [{"role": "user", "text": "Hi"}, {"role": "assistant", "text": "Hello"}],
-            },
+def test_answer_from_matches_forwards_history():
+    from app.services.query_pipeline import answer_from_matches
+
+    matches = [_match("auth.py", 1, 5, "def login(): pass")]
+    with patch("app.services.query_pipeline.llm.generate") as mock_generate:
+        mock_generate.return_value = "Follow-up answer [source: auth.py:1-5]"
+        result = answer_from_matches(
+            matches,
+            "Follow up?",
+            is_document=False,
+            history=[{"role": "user", "text": "Hi"}, {"role": "assistant", "text": "Hello"}],
         )
-        assert resp.status_code == 200
-        _, kwargs = mock_answer.call_args
-        assert kwargs["history"] == [
-            {"role": "user", "text": "Hi"},
-            {"role": "assistant", "text": "Hello"},
-        ]
+        assert result["verification"]["verified"] is True
+        _, kwargs = mock_generate.call_args
+        assert "User: Hi" in kwargs["user"]
+        assert "Assistant: Hello" in kwargs["user"]

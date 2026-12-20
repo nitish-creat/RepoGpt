@@ -86,8 +86,8 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     # Backward-compatible aliases for storage paths:
-    # Both new names (REPOS_STORAGE_DIR, CHROMA_PERSIST_DIRECTORY, DOCUMENTS_STORAGE_DIR)
-    # and legacy names (REPO_STORAGE_PATH, CHROMA_DB_PATH, DOCUMENT_STORAGE_PATH) are supported.
+    # Both new names (REPOS_STORAGE_DIR, DOCUMENTS_STORAGE_DIR)
+    # and legacy names (REPO_STORAGE_PATH, DOCUMENT_STORAGE_PATH) are supported.
     repo_storage_path: str = Field(
         default="./storage/repos",
         validation_alias=AliasChoices(
@@ -106,15 +106,6 @@ class Settings(BaseSettings):
             "DOCUMENT_STORAGE_PATH",
         ),
     )
-    chroma_db_path: str = Field(
-        default="./storage/chroma",
-        validation_alias=AliasChoices(
-            "chroma_persist_directory",
-            "chroma_db_path",
-            "CHROMA_PERSIST_DIRECTORY",
-            "CHROMA_DB_PATH",
-        ),
-    )
 
     @property
     def repos_storage_dir(self) -> str:
@@ -123,10 +114,6 @@ class Settings(BaseSettings):
     @property
     def documents_storage_dir(self) -> str:
         return self.document_storage_path
-
-    @property
-    def chroma_persist_directory(self) -> str:
-        return self.chroma_db_path
 
     max_upload_mb: int = 10
 
@@ -138,7 +125,6 @@ class Settings(BaseSettings):
     max_repo_file_bytes: int = 1_048_576
     embedding_dimension: int = 768
     daily_query_limit: int = 50
-    legacy_routes_enabled: bool = True
 
     # Model default is strictly all-mpnet-base-v2. Changing this breaks existing vectors.
     embedding_model: str = "all-mpnet-base-v2"

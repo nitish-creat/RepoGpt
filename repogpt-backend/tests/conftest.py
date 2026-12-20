@@ -128,27 +128,20 @@ def _reset_embedding_cache():
 @pytest.fixture
 def isolated_storage(tmp_path, monkeypatch):
     """
-    Points repo_storage_path and chroma_db_path at a fresh temp directory
-    for this test only, and resets vector_store's cached ChromaDB client
-    so tests never share state or touch real project data.
+    Points temporary repo_storage_path and document_storage_path at a fresh temp
+    directory so tests never touch real workspace data.
     """
     from app.core.config import settings
-    from app.services import vector_store
 
     repos_dir = tmp_path / "repos"
     docs_dir = tmp_path / "documents"
-    chroma_dir = tmp_path / "chroma"
     repos_dir.mkdir()
     docs_dir.mkdir()
-    chroma_dir.mkdir()
 
     monkeypatch.setattr(settings, "repo_storage_path", str(repos_dir))
     monkeypatch.setattr(settings, "document_storage_path", str(docs_dir))
-    monkeypatch.setattr(settings, "chroma_db_path", str(chroma_dir))
 
-    vector_store._client = None
-    yield {"repos_dir": repos_dir, "docs_dir": docs_dir, "chroma_dir": chroma_dir}
-    vector_store._client = None
+    yield {"repos_dir": repos_dir, "docs_dir": docs_dir}
 
 
 @pytest.fixture

@@ -144,25 +144,23 @@ def test_status_endpoint_never_exposes_api_key(client, monkeypatch):
     assert secret_key not in resp.text
 
 
-def test_query_router_error_mapping(client, monkeypatch):
-    with patch("app.services.query_pipeline.search_chunks") as mock_search:
-        mock_search.return_value = [{"text": "x", "metadata": {"file_path": "a.py", "start_line": 1, "end_line": 2}, "similarity": 0.9}]
+def test_llm_error_mapping_over_v1_chat(monkeypatch):
+    # Verify LLMRateLimitError, LLMConfigError, and LLMUnavailableError bubble out of llm.generate cleanly
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "fake-key")
+    monkeypatch.setattr(settings, "llm_fallback_to_ollama", False)
 
-        # 1. LLMRateLimitError -> 429
-        with patch("app.services.llm.generate", side_effect=LLMRateLimitError("Too Many Requests")):
-            resp = client.post("/api/query", json={"repo_id": "fake", "question": "q"})
-            assert resp.status_code == 429
+    with patch("app.services.llm._generate_gemini", side_effect=LLMRateLimitError("Too Many Requests")):
+        with pytest.raises(LLMRateLimitError):
+            generate("sys", "user")
 
-        # 2. LLMConfigError -> 503 ("LLM provider not configured")
-        with patch("app.services.llm.generate", side_effect=LLMConfigError("Missing key")):
-            resp = client.post("/api/query", json={"repo_id": "fake", "question": "q"})
-            assert resp.status_code == 503
-            assert resp.json()["detail"] == "LLM provider not configured"
+    with patch("app.services.llm._generate_gemini", side_effect=LLMConfigError("Missing key")):
+        with pytest.raises(LLMConfigError):
+            generate("sys", "user")
 
-        # 3. LLMUnavailableError -> 503
-        with patch("app.services.llm.generate", side_effect=LLMUnavailableError("Down")):
-            resp = client.post("/api/query", json={"repo_id": "fake", "question": "q"})
-            assert resp.status_code == 503
+    with patch("app.services.llm._generate_gemini", side_effect=LLMUnavailableError("Down")):
+        with pytest.raises(LLMUnavailableError):
+            generate("sys", "user")
 
 
 def test_effective_max_context_chars(monkeypatch):
@@ -283,20 +281,15 @@ def test_groq_generation_and_errors(monkeypatch):
             generate("sys", "user")
 
 
-def test_query_router_generic_connection_error(client):
-    with patch("app.services.query_pipeline.search_chunks") as mock_search:
-        mock_search.return_value = [{"text": "x", "metadata": {"file_path": "a.py", "start_line": 1, "end_line": 2}, "similarity": 0.9}]
-        with patch("app.services.llm.generate", side_effect=Exception("Connection refused")):
-            resp = client.post("/api/query", json={"repo_id": "fake", "question": "q"})
-            assert resp.status_code == 503
+def test_generate_propagates_connection_and_model_errors(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    with patch("ollama.chat", side_effect=Exception("Connection refused")):
+        with pytest.raises(LLMUnavailableError):
+            generate("sys", "user")
 
-        with patch("app.services.llm.generate", side_effect=Exception("Model not found")):
-            resp = client.post("/api/query", json={"repo_id": "fake", "question": "q"})
-            assert resp.status_code == 500
-
-        with patch("app.services.llm.generate", side_effect=Exception("Something else")):
-            resp = client.post("/api/query", json={"repo_id": "fake", "question": "q"})
-            assert resp.status_code == 500
+    with patch("ollama.chat", side_effect=Exception("Model not found")):
+        with pytest.raises(LLMUnavailableError):
+            generate("sys", "user")
 
 
 def test_placeholder_key_rejection(monkeypatch):
@@ -539,28 +532,22 @@ def test_backward_compatible_aliases(monkeypatch):
     # Check property aliases on active settings
     assert settings.repos_storage_dir == settings.repo_storage_path
     assert settings.documents_storage_dir == settings.document_storage_path
-    assert settings.chroma_persist_directory == settings.chroma_db_path
 
     # Check instantiation with legacy variable names
     legacy_s = Settings(
         REPO_STORAGE_PATH="./custom/repos",
-        CHROMA_DB_PATH="./custom/chroma",
         DOCUMENT_STORAGE_PATH="./custom/docs",
     )
     assert legacy_s.repo_storage_path == "./custom/repos"
     assert legacy_s.repos_storage_dir == "./custom/repos"
-    assert legacy_s.chroma_db_path == "./custom/chroma"
-    assert legacy_s.chroma_persist_directory == "./custom/chroma"
     assert legacy_s.document_storage_path == "./custom/docs"
     assert legacy_s.documents_storage_dir == "./custom/docs"
 
     # Check instantiation with new variable names
     new_s = Settings(
         REPOS_STORAGE_DIR="./new/repos",
-        CHROMA_PERSIST_DIRECTORY="./new/chroma",
         DOCUMENTS_STORAGE_DIR="./new/docs",
     )
     assert new_s.repos_storage_dir == "./new/repos"
-    assert new_s.chroma_persist_directory == "./new/chroma"
     assert new_s.documents_storage_dir == "./new/docs"
 
