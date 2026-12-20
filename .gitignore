@@ -1,12 +1,44 @@
+# Dependencies & builds
+node_modules/
 repogpt-ui/node_modules/
+.next/
 repogpt-ui/.next/
+out/
+dist/
+
+# Python / Virtualenvs / Test artifacts
+venv/
+.venv/
 repogpt-backend/venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+coverage/
+htmlcov/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+!.env.local.example
+repogpt-backend/.env
+
+# Local runtime storage (keep directory structure via .gitkeep)
 repogpt-backend/storage/repos/*
 repogpt-backend/storage/chroma/*
+repogpt-backend/storage/documents/*
 !repogpt-backend/storage/repos/.gitkeep
 !repogpt-backend/storage/chroma/.gitkeep
-repogpt-backend/.env
-.env.local
-*.env
-!*.env.example
+!repogpt-backend/storage/documents/.gitkeep
+
+# Logs, OS, IDEs, and local agent/tool files
+*.log
 .DS_Store
+.vscode/
+.idea/
+.agents/
+.aider-desk/
+.aider*
+skills-lock.json
+Structura/

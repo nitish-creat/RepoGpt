@@ -2,9 +2,19 @@
 node_modules/
 .next/
 out/
+dist/
 
 # Env
-.env*.local
+.env
+.env.*
+!.env.example
+!.env.local.example
 
-# OS
+# Test / Coverage / Logs
+coverage/
+*.log
+
+# OS / IDEs
 .DS_Store
+.vscode/
+.idea/
