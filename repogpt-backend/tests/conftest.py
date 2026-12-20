@@ -25,7 +25,7 @@ import pytest
 # Mock sentence_transformers and ollama BEFORE any app code imports them.
 # ---------------------------------------------------------------------------
 
-_EMBED_DIM = 128
+_EMBED_DIM = 768
 
 
 def _fake_embed_one(text: str) -> np.ndarray:
@@ -77,6 +77,29 @@ sys.modules["google.genai.types"] = _fake_genai_types
 
 _fake_groq_module = MagicMock()
 sys.modules["groq"] = _fake_groq_module
+
+
+@pytest.fixture(autouse=True)
+def _isolate_settings_from_dotenv(request, monkeypatch):
+    """
+    Ensure unit tests never leak values from the developer's local .env
+    (e.g., LLM_PROVIDER=gemini, DATABASE_URL, SUPABASE_URL).
+    Optional RUN_DB_INTEGRATION tests retain real DB env settings.
+    """
+    if request.node.get_closest_marker("db_integration") or "integration" in request.node.name:
+        yield
+        return
+
+    from app.core.config import Settings, settings
+    from app.db import session as db_session
+
+    clean = Settings(_env_file=None)
+    for field_name in Settings.model_fields:
+        monkeypatch.setattr(settings, field_name, getattr(clean, field_name))
+
+    monkeypatch.setattr(db_session, "_engine", None)
+    monkeypatch.setattr(db_session, "_SessionLocal", None)
+    yield
 
 
 @pytest.fixture

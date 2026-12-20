@@ -1,16 +1,21 @@
-import hashlib
 from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.core.config import settings
 from app.services.chunker import chunk_document
-from app.services.document_loader import DocumentProcessingError, load_document
+from app.services.document_loader import (
+    ALLOWED_UPLOAD_EXTENSIONS,
+    DocumentProcessingError,
+    UploadValidationError,
+    load_document,
+    read_validated_upload,
+)
 from app.services.repo_clone import _safe_rmtree
 from app.services.vector_store import store_chunks
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
+ALLOWED_EXTENSIONS = ALLOWED_UPLOAD_EXTENSIONS
 
 
 @router.post("/upload")
@@ -22,56 +27,14 @@ async def upload_document(file: UploadFile = File(...)):
     Saves file under a generated name in storage/documents/<id>/ (never client's filename).
     Extracts text units, chunks them, and stores them in ChromaDB.
     """
-    raw_filename = file.filename or "document.txt"
-    # Never use client filename as path; extract only basename and sanitize for citations
-    clean_name = (
-        Path(raw_filename).name.replace(":", "_").replace("[", "_").replace("]", "_")
-    )
-    ext = Path(clean_name).suffix.lower()
-
-    if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported document extension '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}",
+    try:
+        clean_name, ext, file_bytes, sha1_hex = await read_validated_upload(
+            file, settings.max_upload_mb
         )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    max_bytes = settings.max_upload_mb * 1024 * 1024
-    hasher = hashlib.sha1()
-    file_chunks: list[bytes] = []
-    total_bytes = 0
-
-    chunk_size = 64 * 1024  # 64 KB chunks
-    while True:
-        chunk = await file.read(chunk_size)
-        if not chunk:
-            break
-        total_bytes += len(chunk)
-        if total_bytes > max_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File exceeds maximum upload size of {settings.max_upload_mb} MB",
-            )
-        hasher.update(chunk)
-        file_chunks.append(chunk)
-
-    if total_bytes == 0:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-
-    file_bytes = b"".join(file_chunks)
-
-    # Magic-byte check
-    if ext == ".pdf" and not file_bytes.startswith(b"%PDF-"):
-        raise HTTPException(
-            status_code=400,
-            detail="Magic byte mismatch: file does not start with %PDF- header",
-        )
-    elif ext == ".docx" and not file_bytes.startswith(b"PK\x03\x04"):
-        raise HTTPException(
-            status_code=400,
-            detail="Magic byte mismatch: file does not start with ZIP header",
-        )
-
-    doc_id = f"doc_{hasher.hexdigest()[:12]}"
+    doc_id = f"doc_{sha1_hex[:12]}"
     doc_dir = Path(settings.document_storage_path) / doc_id
     existed_before = doc_dir.exists()
     doc_dir.mkdir(parents=True, exist_ok=True)

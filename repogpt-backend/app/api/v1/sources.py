@@ -1,14 +1,61 @@
+from pathlib import Path
+import tempfile
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.v1.schemas import SourceResponse, SourceUpdate
+from app.api.v1.schemas import (
+    IngestAcceptedResponse,
+    RepoSourceCreate,
+    SourceFileResponse,
+    SourceResponse,
+    SourceStatusResponse,
+    SourceUpdate,
+)
 from app.auth import CurrentUser, get_current_user
-from app.db.repositories import delete_source, list_sources, update_source
-from app.db.session import get_db
+from app.core.config import settings
+from app.db.repositories import (
+    count_active_jobs_for_user,
+    count_sources,
+    delete_source,
+    get_latest_job_for_source,
+    get_notebook,
+    get_source,
+    get_source_by_origin,
+    get_source_file,
+    list_sources,
+    update_source,
+)
+from app.db.session import get_db, get_session_factory
+from app.services.document_loader import UploadValidationError, read_validated_upload
+from app.services.notebook_ingest import (
+    GitHubUrlError,
+    UnsafeSourcePathError,
+    create_source_and_job,
+    normalize_source_file_path,
+    run_document_ingest_job,
+    run_repo_ingest_job,
+    validate_github_url,
+)
+from app.services.repo_clone import _safe_rmtree
 
 router = APIRouter(tags=["v1-sources"])
+
+
+def _check_ingest_quotas(db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID) -> None:
+    if get_notebook(db, user_id, notebook_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
+    if count_sources(db, user_id, notebook_id) >= settings.max_sources_per_notebook:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Source limit reached (maximum {settings.max_sources_per_notebook} sources per notebook).",
+        )
+    if count_active_jobs_for_user(db, user_id) >= settings.max_active_jobs_per_user:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="An ingestion job is already in progress. Wait for it to finish before starting another.",
+        )
 
 
 @router.get("/notebooks/{notebook_id}/sources", response_model=list[SourceResponse])
@@ -21,6 +68,164 @@ def list_notebook_sources(
     if sources is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
     return sources
+
+
+@router.post(
+    "/notebooks/{notebook_id}/sources/repo",
+    response_model=IngestAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def ingest_repo_source(
+    notebook_id: uuid.UUID,
+    payload: RepoSourceCreate,
+    background_tasks: BackgroundTasks,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    session_factory=Depends(get_session_factory),
+):
+    if get_notebook(db, current_user.id, notebook_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
+
+    try:
+        canonical_url, title = validate_github_url(payload.github_url)
+    except GitHubUrlError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    _check_ingest_quotas(db, current_user.id, notebook_id)
+
+    if get_source_by_origin(db, current_user.id, notebook_id, canonical_url) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This GitHub repository has already been added to this notebook.",
+        )
+
+    src, job = create_source_and_job(
+        db,
+        user_id=current_user.id,
+        notebook_id=notebook_id,
+        source_type="repo",
+        title=title,
+        origin=canonical_url,
+        job_kind="ingest_repo",
+    )
+
+    background_tasks.add_task(
+        run_repo_ingest_job,
+        source_id=src.id,
+        job_id=job.id,
+        user_id=current_user.id,
+        notebook_id=notebook_id,
+        github_url=canonical_url,
+        session_factory=session_factory,
+    )
+
+    return IngestAcceptedResponse(source_id=src.id, job_id=job.id)
+
+
+@router.post(
+    "/notebooks/{notebook_id}/sources/document",
+    response_model=IngestAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def ingest_document_source(
+    notebook_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    session_factory=Depends(get_session_factory),
+):
+    _check_ingest_quotas(db, current_user.id, notebook_id)
+
+    try:
+        clean_name, ext, file_bytes, sha1_hex = await read_validated_upload(
+            file, settings.max_upload_mb
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    # Write validated bytes to a generated temp dir (never client's filename);
+    # the background task extracts text and always deletes temp_dir.
+    temp_dir = Path(tempfile.mkdtemp(prefix="repogpt_doc_"))
+    try:
+        (temp_dir / f"content{ext}").write_bytes(file_bytes)
+        src, job = create_source_and_job(
+            db,
+            user_id=current_user.id,
+            notebook_id=notebook_id,
+            source_type="document",
+            title=clean_name,
+            origin=clean_name,
+            job_kind="ingest_document",
+            content_hash=sha1_hex,
+        )
+    except Exception:
+        _safe_rmtree(temp_dir)
+        raise
+
+    background_tasks.add_task(
+        run_document_ingest_job,
+        source_id=src.id,
+        job_id=job.id,
+        user_id=current_user.id,
+        notebook_id=notebook_id,
+        temp_dir=str(temp_dir),
+        ext=ext,
+        display_name=clean_name,
+        session_factory=session_factory,
+    )
+
+    return IngestAcceptedResponse(source_id=src.id, job_id=job.id)
+
+
+@router.get("/sources/{source_id}/status", response_model=SourceStatusResponse)
+def get_source_status(
+    source_id: uuid.UUID,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    src = get_source(db, current_user.id, source_id)
+    if src is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+
+    job = get_latest_job_for_source(db, current_user.id, source_id)
+    progress = job.progress if job is not None else (100 if src.status == "ready" else 0)
+    error_msg = src.error or (job.error if job is not None else None)
+    return SourceStatusResponse(
+        status=src.status,
+        progress=progress,
+        error=error_msg,
+        stats=src.stats or {},
+    )
+
+
+@router.get("/sources/{source_id}/file", response_model=SourceFileResponse)
+def get_source_file_content(
+    source_id: uuid.UUID,
+    path: str = Query(..., min_length=1, max_length=1024),
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    src = get_source(db, current_user.id, source_id)
+    if src is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+
+    try:
+        normalized = normalize_source_file_path(path)
+    except UnsafeSourcePathError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    sf = get_source_file(db, current_user.id, source_id, normalized)
+    if sf is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+
+    return SourceFileResponse(
+        file_path=sf.path,
+        content=sf.content,
+        language=sf.language,
+        size=sf.size,
+        line_count=sf.content.count("\n") + 1,
+    )
 
 
 @router.patch("/sources/{source_id}", response_model=SourceResponse)

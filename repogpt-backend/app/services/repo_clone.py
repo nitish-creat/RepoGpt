@@ -53,25 +53,13 @@ def _repo_id_from_url(repo_url: str) -> str:
     return f"{name_part}_{url_hash}"
 
 
-def clone_repo(repo_url: str) -> dict:
+def shallow_clone_to_path(repo_url: str, local_path: Path | str) -> str:
     """
-    Clones repo_url into storage/repos/<repo_id>.
-    Returns metadata about the clone: id, local path, default branch.
-
-    If the repo was already cloned before, we just reuse it (idempotent) —
-    no point re-downloading on every request.
+    Shallow-clones a repository into local_path with non-interactive Git settings
+    and stall timeouts. Returns active branch name; cleans up partial clones on error.
     """
-    repo_id = _repo_id_from_url(repo_url)
-    local_path = Path(settings.repo_storage_path) / repo_id
-
-    if local_path.exists():
-        return {
-            "repo_id": repo_id,
-            "local_path": str(local_path),
-            "already_cloned": True,
-        }
-
-    local_path.parent.mkdir(parents=True, exist_ok=True)
+    dest = Path(local_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
 
     # Disable terminal prompt so Git never hangs waiting for stdin on private/invalid repos
     clone_env = os.environ.copy()
@@ -91,21 +79,44 @@ def clone_repo(repo_url: str) -> dict:
     try:
         cloned = git.Repo.clone_from(
             repo_url,
-            local_path,
+            dest,
             depth=1,  # shallow clone — we only need the current code, not full history
             env=clone_env,
             **extra_kwargs,
         )
     except git.exc.GitCommandError as e:
         # Clean up a half-finished clone so a retry doesn't see stale junk
-        if local_path.exists():
-            _safe_rmtree(local_path)
+        if dest.exists():
+            _safe_rmtree(dest)
         raise RepoCloneError(f"Could not clone {repo_url}: {e}") from e
+
+    return cloned.active_branch.name
+
+
+def clone_repo(repo_url: str) -> dict:
+    """
+    Clones repo_url into storage/repos/<repo_id>.
+    Returns metadata about the clone: id, local path, default branch.
+
+    If the repo was already cloned before, we just reuse it (idempotent) —
+    no point re-downloading on every request.
+    """
+    repo_id = _repo_id_from_url(repo_url)
+    local_path = Path(settings.repo_storage_path) / repo_id
+
+    if local_path.exists():
+        return {
+            "repo_id": repo_id,
+            "local_path": str(local_path),
+            "already_cloned": True,
+        }
+
+    default_branch = shallow_clone_to_path(repo_url, local_path)
 
     return {
         "repo_id": repo_id,
         "local_path": str(local_path),
-        "default_branch": cloned.active_branch.name,
+        "default_branch": default_branch,
         "already_cloned": False,
     }
 
