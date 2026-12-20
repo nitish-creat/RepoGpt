@@ -18,11 +18,14 @@ import {
   FileText,
   MoreVertical,
   Trash2,
+  BookOpen,
 } from "lucide-react";
 import { getRepoHistory, deleteRepoHistory } from "@/lib/chatHistory";
 import { deleteRepo } from "@/lib/api";
+import UserMenu from "@/components/UserMenu";
 
 const NAV_ITEMS = [
+  { href: "/app", label: "Notebooks", icon: BookOpen },
   { href: "/explorer", label: "Explorer", icon: FolderOpen },
   { href: "/chat", label: "Search", icon: Search },
   { href: "/pr-review", label: "Source Control", icon: GitBranch },
@@ -116,7 +119,7 @@ export default function Sidebar({ activeHref, currentRepoId }) {
               `/chat?repo_id=${encodeURIComponent(updatedHistory[0].repo_id)}`
             );
           } else {
-            router.replace("/app?new=true");
+            router.replace("/legacy?new=true");
           }
         }
       } else {
@@ -149,10 +152,10 @@ export default function Sidebar({ activeHref, currentRepoId }) {
         </div>
       </div>
 
-      {/* CTA — navigates to "/app?new=true" (force landing page) */}
+      {/* CTA — navigates to "/legacy?new=true" (force legacy landing page) */}
       <div className="p-sm">
         <button
-          onClick={() => router.push("/app?new=true")}
+          onClick={() => router.push("/legacy?new=true")}
           className="w-full py-2 px-sm rounded-lg bg-gradient-to-r from-primary-container to-inverse-primary text-white font-mono text-xs tracking-wide flex items-center justify-center gap-xs hover:brightness-110 transition-all shadow-[0_0_15px_rgba(160,120,255,0.2)]"
         >
           <Plus size={16} />
@@ -275,6 +278,7 @@ export default function Sidebar({ activeHref, currentRepoId }) {
             {label}
           </Link>
         ))}
+        <UserMenu variant="sidebar" />
       </div>
     </nav>
   );

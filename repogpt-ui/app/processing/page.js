@@ -38,7 +38,7 @@ function ProcessingContent() {
 
   useEffect(() => {
     if (!repoUrl) {
-      router.replace("/app");
+      router.replace("/legacy");
       return;
     }
 
@@ -182,7 +182,7 @@ function ProcessingContent() {
 
           <div className="flex justify-end mt-xs pt-xs border-t border-white/5">
             <button
-              onClick={() => router.push("/app")}
+              onClick={() => router.push("/legacy")}
               className="font-mono text-xs tracking-wide text-on-surface-variant hover:text-error transition-colors flex items-center gap-xs px-sm py-2 rounded-lg hover:bg-error/10"
             >
               <XCircle size={16} />

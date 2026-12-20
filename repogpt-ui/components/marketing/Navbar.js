@@ -117,20 +117,13 @@ export default function Navbar() {
             </svg>
           </a>
 
-          {/* Sign In disabled indicator */}
-          <div className="relative group">
-            <button
-              type="button"
-              disabled
-              className="px-3 py-1.5 text-xs text-[#cbc3d7]/50 cursor-not-allowed font-medium rounded-lg"
-              title="Authentication coming soon in v2.0"
-            >
-              Sign in
-            </button>
-            <span className="absolute -bottom-8 left-1/2 -translate-x-1/2 hidden group-hover:block bg-[#1b1f2c] text-[10px] text-white/80 py-1 px-2 rounded border border-white/10 whitespace-nowrap z-50 shadow-lg">
-              Coming soon
-            </span>
-          </div>
+          {/* Sign In link */}
+          <Link
+            href="/login"
+            className="px-3 py-1.5 text-sm text-[#cbc3d7] hover:text-white font-medium rounded-lg hover:bg-white/[0.05] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Sign in
+          </Link>
 
           {/* Get started CTA */}
           <GlassButton
@@ -214,6 +207,13 @@ export default function Navbar() {
             >
               Open RepoGPT Free
             </GlassButton>
+            <Link
+              href="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full py-2.5 text-center text-sm font-medium text-[#cbc3d7] hover:text-white rounded-xl border border-white/10 hover:bg-white/[0.05] transition-colors"
+            >
+              Sign in
+            </Link>
             <a
               href="https://github.com/nitish-creat/RepoGPT"
               target="_blank"
