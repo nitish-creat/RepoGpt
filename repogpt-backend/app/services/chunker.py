@@ -66,7 +66,7 @@ def _split_oversized_block(block: CodeBlock) -> list[Chunk]:
         current.append(line)
         current_size = sum(len(l) + 1 for l in current)
 
-        if current_size >= TARGET_CHUNK_CHARS and line.strip() == "":
+        if (current_size >= TARGET_CHUNK_CHARS and line.strip() == "") or current_size >= MAX_CHUNK_CHARS:
             sub_chunks.append([])
 
     chunks: list[Chunk] = []
@@ -231,3 +231,95 @@ def chunk_repo(repo_local_path: str) -> list[Chunk]:
         )
 
     return all_chunks
+
+
+def chunk_document(
+    units: list[dict],
+    display_name: str,
+    max_chunk_chars: int = 1500,
+) -> list[Chunk]:
+    """
+    Chunks a loaded document (PDF pages or DOCX/TXT/MD synthetic sections).
+    Guarantees chunks never span pages/sections, so start_line = end_line = unit_number.
+    Replaces ':', '[', and ']' in display_name with '_' so citations verify cleanly.
+    """
+    clean_display_name = (
+        display_name.replace(":", "_").replace("[", "_").replace("]", "_")
+    )
+    chunks: list[Chunk] = []
+
+    for unit in units:
+        unit_num = int(unit.get("unit_number", 1))
+        text = (unit.get("text") or "").strip()
+        if not text:
+            continue
+
+        label_prefix = (
+            f"Page {unit_num}"
+            if clean_display_name.lower().endswith(".pdf")
+            else f"Section {unit_num}"
+        )
+
+        if len(text) <= max_chunk_chars:
+            chunks.append(
+                Chunk(
+                    text=text,
+                    file_path=clean_display_name,
+                    start_line=unit_num,
+                    end_line=unit_num,
+                    kind="doc_text",
+                    name=label_prefix,
+                    metadata={
+                        "source_type": "document",
+                        "is_doc": True,
+                        "unit_number": unit_num,
+                    },
+                )
+            )
+        else:
+            paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+            current_paras: list[str] = []
+            current_len = 0
+            for p in paras:
+                if current_len + len(p) > max_chunk_chars and current_paras:
+                    sub_text = "\n\n".join(current_paras)
+                    chunks.append(
+                        Chunk(
+                            text=sub_text,
+                            file_path=clean_display_name,
+                            start_line=unit_num,
+                            end_line=unit_num,
+                            kind="doc_text",
+                            name=label_prefix,
+                            metadata={
+                                "source_type": "document",
+                                "is_doc": True,
+                                "unit_number": unit_num,
+                            },
+                        )
+                    )
+                    current_paras = [p]
+                    current_len = len(p)
+                else:
+                    current_paras.append(p)
+                    current_len += len(p)
+
+            if current_paras:
+                sub_text = "\n\n".join(current_paras)
+                chunks.append(
+                    Chunk(
+                        text=sub_text,
+                        file_path=clean_display_name,
+                        start_line=unit_num,
+                        end_line=unit_num,
+                        kind="doc_text",
+                        name=label_prefix,
+                        metadata={
+                            "source_type": "document",
+                            "is_doc": True,
+                            "unit_number": unit_num,
+                        },
+                    )
+                )
+
+    return chunks

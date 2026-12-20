@@ -4,6 +4,16 @@ gitpython
 chromadb
 sentence-transformers
 ollama
+google-genai
+groq
 python-dotenv
+python-multipart
+pypdf
+python-docx
 pydantic
 pydantic-settings
+
+# Dev/testing dependencies
+pytest
+pytest-cov
+httpx

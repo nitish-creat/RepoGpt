@@ -5,7 +5,10 @@ Takes a GitHub URL, clones it locally so the rest of the pipeline
 can read the files off disk. This is the "download the library" step.
 """
 
+import os
 import shutil
+import stat
+import sys
 import hashlib
 from pathlib import Path
 
@@ -16,6 +19,26 @@ from app.core.config import settings
 
 class RepoCloneError(Exception):
     pass
+
+
+def _remove_readonly(func, path, exc_info):
+    """Clear the readonly bit and reattempt removal on Windows."""
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except Exception:
+        pass
+
+
+def _safe_rmtree(path: Path | str):
+    """Robust directory removal that handles read-only files on Windows."""
+    p = Path(path)
+    if not p.exists():
+        return
+    try:
+        shutil.rmtree(p, onerror=_remove_readonly)
+    except Exception:
+        shutil.rmtree(p, ignore_errors=True)
 
 
 def _repo_id_from_url(repo_url: str) -> str:
@@ -50,16 +73,33 @@ def clone_repo(repo_url: str) -> dict:
 
     local_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # Disable terminal prompt so Git never hangs waiting for stdin on private/invalid repos
+    clone_env = os.environ.copy()
+    clone_env["GIT_TERMINAL_PROMPT"] = "0"
+    # Abort if connection stalls (under 1KB/s for 60s) across all platforms
+    clone_env["GIT_CONFIG_COUNT"] = "2"
+    clone_env["GIT_CONFIG_KEY_0"] = "http.lowSpeedLimit"
+    clone_env["GIT_CONFIG_VALUE_0"] = "1000"
+    clone_env["GIT_CONFIG_KEY_1"] = "http.lowSpeedTime"
+    clone_env["GIT_CONFIG_VALUE_1"] = "60"
+
+    # GitPython's kill_after_timeout uses SIGKILL and is unsupported on Windows
+    extra_kwargs = {}
+    if sys.platform != "win32":
+        extra_kwargs["kill_after_timeout"] = 120
+
     try:
         cloned = git.Repo.clone_from(
             repo_url,
             local_path,
             depth=1,  # shallow clone — we only need the current code, not full history
+            env=clone_env,
+            **extra_kwargs,
         )
     except git.exc.GitCommandError as e:
         # Clean up a half-finished clone so a retry doesn't see stale junk
         if local_path.exists():
-            shutil.rmtree(local_path, ignore_errors=True)
+            _safe_rmtree(local_path)
         raise RepoCloneError(f"Could not clone {repo_url}: {e}") from e
 
     return {
@@ -73,4 +113,4 @@ def clone_repo(repo_url: str) -> dict:
 def delete_repo(repo_id: str) -> None:
     """Remove a cloned repo from disk (cleanup / re-ingest from scratch)."""
     local_path = Path(settings.repo_storage_path) / repo_id
-    shutil.rmtree(local_path, ignore_errors=True)
+    _safe_rmtree(local_path)

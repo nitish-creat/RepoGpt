@@ -46,17 +46,16 @@ def parse_python_file(file_path: str, relative_path: str) -> list[CodeBlock]:
     the class's block, not split out separately, to keep related
     code together).
 
-    Returns an empty list if the file has a syntax error — we skip
-    broken files rather than crashing the whole ingestion pipeline.
+    Returns an empty list if the file cannot be read or has a syntax error
+    — skips broken/unreadable files rather than crashing ingestion.
     """
-    source_text = Path(file_path).read_text(encoding="utf-8", errors="ignore")
-    lines = source_text.splitlines()
-
     try:
+        source_text = Path(file_path).read_text(encoding="utf-8", errors="ignore")
         tree = ast.parse(source_text, filename=relative_path)
-    except SyntaxError:
-        # A file that doesn't even parse isn't useful for RAG anyway — skip it.
+    except (OSError, UnicodeDecodeError, SyntaxError):
         return []
+
+    lines = source_text.splitlines()
 
     blocks: list[CodeBlock] = []
 

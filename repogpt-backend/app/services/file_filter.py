@@ -6,6 +6,7 @@ the AI pipeline. This is the "throw away the newspapers, keep the books"
 step — removes noise like node_modules, .git, binaries, lock files.
 """
 
+import os
 from pathlib import Path
 
 from app.core.config import settings
@@ -35,52 +36,61 @@ def _is_too_large(file_path: Path) -> bool:
     return size_kb > settings.max_file_size_kb
 
 
-def get_source_files(repo_local_path: str) -> list[dict]:
-    """
-    Returns a list of {path, relative_path, extension, size_kb} for every
-    file worth parsing — i.e. everything left AFTER filtering out noise.
-    """
+def _scan_repo_files(repo_local_path: str) -> tuple[list[dict], int]:
     root = Path(repo_local_path)
     if not root.exists():
         raise FileNotFoundError(f"Repo path does not exist: {repo_local_path}")
 
     kept: list[dict] = []
+    total_files = 0
 
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
+    for dirpath, dirnames, filenames in os.walk(root):
+        # Prune ignored directories in-place so os.walk never recurses into them
+        # (skips massive trees like node_modules, .git, venv instantly)
+        dirnames[:] = [d for d in dirnames if not _is_ignored_dir(d)]
 
-        # Skip if any parent directory along the way is an ignored dir
-        relative = path.relative_to(root)
-        if any(_is_ignored_dir(part) for part in relative.parts[:-1]):
-            continue
+        for filename in filenames:
+            total_files += 1
+            full_path = Path(dirpath) / filename
+            relative = full_path.relative_to(root)
 
-        if _is_ignored_file(path):
-            continue
+            if _is_ignored_file(full_path):
+                continue
+            if not _is_source_file(full_path):
+                continue
+            if _is_too_large(full_path):
+                continue
 
-        if not _is_source_file(path):
-            continue
+            try:
+                size_kb = round(full_path.stat().st_size / 1024, 2)
+            except OSError:
+                continue
 
-        if _is_too_large(path):
-            continue
+            kept.append(
+                {
+                    "path": str(full_path),
+                    "relative_path": relative.as_posix(),
+                    "extension": full_path.suffix.lower(),
+                    "size_kb": size_kb,
+                }
+            )
 
-        kept.append(
-            {
-                "path": str(path),
-                "relative_path": str(relative),
-                "extension": path.suffix.lower(),
-                "size_kb": round(path.stat().st_size / 1024, 2),
-            }
-        )
+    return kept, total_files
 
+
+def get_source_files(repo_local_path: str) -> list[dict]:
+    """
+    Returns a list of {path, relative_path, extension, size_kb} for every
+    file worth parsing — i.e. everything left AFTER filtering out noise.
+    Uses forward slashes in relative_path for cross-platform compatibility.
+    """
+    kept, _ = _scan_repo_files(repo_local_path)
     return kept
 
 
 def get_filtering_summary(repo_local_path: str) -> dict:
     """Quick stats — useful to show on the 'Ingesting Repository' progress screen."""
-    root = Path(repo_local_path)
-    total_files = sum(1 for p in root.rglob("*") if p.is_file())
-    kept_files = get_source_files(repo_local_path)
+    kept_files, total_files = _scan_repo_files(repo_local_path)
 
     return {
         "total_files_found": total_files,

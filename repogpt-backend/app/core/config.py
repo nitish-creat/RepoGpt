@@ -1,4 +1,34 @@
+import logging
+from typing import Literal, Optional
+from pydantic import Field, AliasChoices, field_validator
 from pydantic_settings import BaseSettings
+
+logger = logging.getLogger(__name__)
+
+PLACEHOLDER_KEYS = {
+    "your_key_here",
+    "your_gemini_api_key_here",
+    "your_api_key_here",
+    "your_groq_api_key_here",
+    "changeme",
+    "todo",
+    "xxx",
+    "placeholder",
+}
+
+
+def is_valid_key(key: Optional[str]) -> bool:
+    """
+    Returns True only if the key is non-empty, non-whitespace, and not a known placeholder.
+    """
+    if not key:
+        return False
+    k = key.strip().lower()
+    if not k:
+        return False
+    if k in PLACEHOLDER_KEYS or k.startswith("your_") or k.startswith("<"):
+        return False
+    return True
 
 
 class Settings(BaseSettings):
@@ -10,21 +40,94 @@ class Settings(BaseSettings):
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
 
-    repo_storage_path: str = "./storage/repos"
-    chroma_db_path: str = "./storage/chroma"
+    llm_provider: Literal["ollama", "gemini", "groq"] = "ollama"
+    llm_fallback_to_ollama: bool = True
+    llm_timeout_seconds: int = 60
 
+    gemini_api_key: Optional[str] = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+
+    @field_validator("gemini_model", mode="before")
+    @classmethod
+    def sanitize_gemini_model(cls, v):
+        if isinstance(v, str):
+            v_strip = v.strip()
+            # If user left placeholder text like '<AI Studio mein dikhne wala Flash-Lite model name>'
+            if v_strip.startswith("<") or " " in v_strip or v_strip.lower().startswith("your_"):
+                logger.warning(
+                    "Placeholder GEMINI_MODEL '%s' detected; falling back to default 'gemini-3.5-flash-lite'",
+                    v_strip,
+                )
+                return "gemini-3.5-flash-lite"
+            if v_strip:
+                return v_strip
+        return "gemini-3.5-flash-lite"
+
+    groq_api_key: Optional[str] = None
+    groq_model: str = "llama-3.3-70b-versatile"
+
+    # Backward-compatible aliases for storage paths:
+    # Both new names (REPOS_STORAGE_DIR, CHROMA_PERSIST_DIRECTORY, DOCUMENTS_STORAGE_DIR)
+    # and legacy names (REPO_STORAGE_PATH, CHROMA_DB_PATH, DOCUMENT_STORAGE_PATH) are supported.
+    repo_storage_path: str = Field(
+        default="./storage/repos",
+        validation_alias=AliasChoices(
+            "repos_storage_dir",
+            "repo_storage_path",
+            "REPOS_STORAGE_DIR",
+            "REPO_STORAGE_PATH",
+        ),
+    )
+    document_storage_path: str = Field(
+        default="./storage/documents",
+        validation_alias=AliasChoices(
+            "documents_storage_dir",
+            "document_storage_path",
+            "DOCUMENTS_STORAGE_DIR",
+            "DOCUMENT_STORAGE_PATH",
+        ),
+    )
+    chroma_db_path: str = Field(
+        default="./storage/chroma",
+        validation_alias=AliasChoices(
+            "chroma_persist_directory",
+            "chroma_db_path",
+            "CHROMA_PERSIST_DIRECTORY",
+            "CHROMA_DB_PATH",
+        ),
+    )
+
+    @property
+    def repos_storage_dir(self) -> str:
+        return self.repo_storage_path
+
+    @property
+    def documents_storage_dir(self) -> str:
+        return self.document_storage_path
+
+    @property
+    def chroma_persist_directory(self) -> str:
+        return self.chroma_db_path
+
+    max_upload_mb: int = 10
+
+    # Model default is strictly all-mpnet-base-v2. Changing this breaks existing vectors.
     embedding_model: str = "all-mpnet-base-v2"
-    # ^ swapped from all-MiniLM-L6-v2: mpnet is ~5x larger (420MB vs 90MB)
-    # and slower to embed with, but noticeably more accurate at matching
-    # code-related queries to the right chunks — worth the tradeoff since
-    # embedding happens once at ingestion, not on every query.
 
-    # Caps how much retrieved text gets sent to the LLM per query. Without
-    # this, a handful of large raw_block chunks (e.g. a whole README) could
-    # balloon the prompt and make every answer noticeably slower to generate.
+    # Caps how much retrieved text gets sent to the LLM per query.
     max_context_chars: int = 6000
+    max_context_chars_gemini: int = 24000
+    max_context_chars_groq: int = 6000
 
-    # Files/folders we NEVER want to feed to the AI (Phase 2: filtering)
+    @property
+    def effective_max_context_chars(self) -> int:
+        if self.llm_provider == "gemini":
+            return self.max_context_chars_gemini
+        elif self.llm_provider == "groq":
+            return self.max_context_chars_groq
+        return self.max_context_chars
+
+    # Files/folders we NEVER want to feed to the AI (filtering)
     ignore_dirs: set[str] = {
         ".git", "node_modules", "__pycache__", ".next", "dist", "build",
         "venv", ".venv", "env", ".idea", ".vscode", "target", "vendor",
@@ -42,22 +145,20 @@ class Settings(BaseSettings):
         ".woff", ".woff2", ".ttf", ".eot",
         ".pdf", ".lock",
     }
-    # Only files with these extensions are worth parsing as "source code"
     source_extensions: set[str] = {
         ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".cpp", ".c",
         ".h", ".hpp", ".go", ".rs", ".rb", ".php", ".html", ".css",
         ".md", ".json", ".yaml", ".yml",
-        # Added after a real bug: these were being silently filtered out
-        # during ingestion, so the AI would say "I don't have information"
-        # about files it had literally never seen.
         ".ipynb", ".sql", ".sh", ".kt", ".swift", ".dart", ".scala",
         ".cs", ".vue", ".svelte", ".r", ".m", ".txt",
     }
 
-    max_file_size_kb: int = 500  # skip freakishly large generated files
+    max_file_size_kb: int = 500
 
-    class Config:
-        env_file = ".env"
+    model_config = {
+        "env_file": ".env",
+        "extra": "ignore",
+    }
 
 
 settings = Settings()

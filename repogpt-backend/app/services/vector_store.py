@@ -11,15 +11,18 @@ client/collection setup.
 """
 
 import re
+import threading
+from typing import TYPE_CHECKING
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
+if TYPE_CHECKING:
+    import chromadb
 
 from app.core.config import settings
 from app.services.chunker import Chunk
 from app.services.embeddings import embed_batch, embed_text
 
 _client = None  # lazy singleton, same pattern as the embedding model
+_write_lock = threading.Lock()
 
 # Matches things like "1475" in "give me the code for question 1475" —
 # used to boost exact file-path matches for numbered-problem repos (e.g.
@@ -33,14 +36,23 @@ _NUMBER_PATTERN = re.compile(r"\b\d{2,5}\b")
 _NUMBER_MATCH_BOOST = 0.5
 
 
-def _get_client() -> chromadb.ClientAPI:
+def _get_client():
     global _client
     if _client is None:
+        import chromadb
+        from chromadb.config import Settings as ChromaSettings
         _client = chromadb.PersistentClient(
             path=settings.chroma_db_path,
             settings=ChromaSettings(anonymized_telemetry=False),
         )
     return _client
+
+
+def __getattr__(name: str):
+    if name == "chromadb":
+        import chromadb
+        return chromadb
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _collection_name(repo_id: str) -> str:
@@ -51,25 +63,20 @@ def _collection_name(repo_id: str) -> str:
 def store_chunks(repo_id: str, chunks: list[Chunk]) -> dict:
     """
     Embeds all chunks (batched) and stores them in this repo's isolated
-    collection. If the repo was already ingested before, the old
-    collection is replaced, so re-ingesting doesn't leave stale/duplicate
-    chunks behind.
+    collection. Computes embeddings BEFORE replacing the existing collection
+    so concurrent readers/retries never observe an empty collection mid-embed.
     """
-    if not chunks:
-        return {"repo_id": repo_id, "chunks_stored": 0}
-
     client = _get_client()
     name = _collection_name(repo_id)
 
-    try:
-        client.delete_collection(name)
-    except Exception:
-        pass  # didn't exist yet — fine, that's the normal first-ingest case
-
-    collection = client.create_collection(
-        name=name,
-        metadata={"hnsw:space": "cosine"},
-    )
+    if not chunks:
+        with _write_lock:
+            try:
+                client.delete_collection(name)
+            except Exception:
+                pass
+            client.create_collection(name=name, metadata={"hnsw:space": "cosine"})
+        return {"repo_id": repo_id, "chunks_stored": 0}
 
     # The embedding is computed from file_path + name + the actual text,
     # not just the text alone. Without this, a query like "question 1475"
@@ -90,6 +97,7 @@ def store_chunks(repo_id: str, chunks: list[Chunk]) -> dict:
             "end_line": c.end_line,
             "kind": c.kind,
             "name": c.name,
+            "source_type": c.metadata.get("source_type", "repo"),
             # False for anything AST-parsed (always real code) and for
             # raw_block chunks from actual source files in languages we
             # don't AST-parse yet; True only for genuine docs/config
@@ -100,9 +108,39 @@ def store_chunks(repo_id: str, chunks: list[Chunk]) -> dict:
         for c in chunks
     ]
 
-    collection.add(ids=ids, embeddings=vectors, documents=original_texts, metadatas=metadatas)
+    with _write_lock:
+        try:
+            client.delete_collection(name)
+        except Exception:
+            pass  # didn't exist yet — fine, that's the normal first-ingest case
+
+        collection = client.create_collection(
+            name=name,
+            metadata={"hnsw:space": "cosine"},
+        )
+        collection.add(ids=ids, embeddings=vectors, documents=original_texts, metadatas=metadatas)
 
     return {"repo_id": repo_id, "chunks_stored": len(chunks)}
+
+
+def delete_collection(repo_id: str) -> None:
+    """Remove this repo's ChromaDB collection (all its vectors and metadata)."""
+    client = _get_client()
+    name = _collection_name(repo_id)
+    try:
+        client.delete_collection(name)
+    except Exception:
+        pass  # collection didn't exist — nothing to delete
+
+
+def get_collection_count(repo_id: str) -> int:
+    """Returns number of stored chunks for a repo/doc, or 0 if not indexed yet."""
+    client = _get_client()
+    name = _collection_name(repo_id)
+    try:
+        return client.get_collection(name).count()
+    except Exception:
+        return 0
 
 
 RAW_BLOCK_PENALTY = 0.08  # soft nudge applied in the general (non-overview) case
@@ -162,7 +200,12 @@ def _get_overview_context(repo_id: str) -> list[dict]:
     """
     client = _get_client()
     name = _collection_name(repo_id)
-    collection = client.get_collection(name)
+    try:
+        collection = client.get_collection(name)
+    except Exception as e:
+        raise ValueError(
+            f"No ingested data found for repo_id={repo_id}. Ingest it first."
+        ) from e
 
     doc_results = collection.get(where={"is_doc": True})
     ids = doc_results.get("ids", [])
@@ -194,6 +237,65 @@ def _get_overview_context(repo_id: str) -> list[dict]:
         key=lambda c: (not c["metadata"].get("is_manifest", False), c["metadata"]["file_path"])
     )
     return overview_chunks
+
+
+def _get_document_overview_context(repo_id: str) -> list[dict]:
+    """
+    For overview queries on documents: pulls all chunks from the document's
+    collection and orders them by page/section order. If the chunks exceed the
+    context budget, samples evenly across the beginning, middle, and end.
+    """
+    client = _get_client()
+    name = _collection_name(repo_id)
+    try:
+        collection = client.get_collection(name)
+    except Exception as e:
+        raise ValueError(
+            f"No ingested data found for repo_id={repo_id}. Ingest it first."
+        ) from e
+
+    all_data = collection.get()
+    ids = all_data.get("ids", [])
+    if not ids:
+        return []
+
+    chunks = []
+    for i in range(len(ids)):
+        chunks.append(
+            {
+                "text": all_data["documents"][i],
+                "metadata": all_data["metadatas"][i],
+                "distance": 0.0,
+                "similarity": 1.0,
+            }
+        )
+
+    chunks.sort(key=lambda c: int(c["metadata"].get("start_line", 0)))
+
+    budget = settings.effective_max_context_chars
+    total_chars = sum(len(c["text"]) for c in chunks)
+    if total_chars <= budget:
+        return chunks
+
+    # Sample evenly across the whole document (beginning, middle, end)
+    avg_len = total_chars / len(chunks)
+    target_k = max(1, int(budget / (avg_len + 50)))
+    if target_k >= len(chunks):
+        return chunks
+
+    indices = [round(i * (len(chunks) - 1) / (target_k - 1)) for i in range(target_k)]
+    seen = set()
+    sampled = []
+    for idx in indices:
+        if idx not in seen:
+            seen.add(idx)
+            sampled.append(chunks[idx])
+
+    while sum(len(c["text"]) for c in sampled) > budget and len(sampled) > 2:
+        mid = len(sampled) // 2
+        sampled.pop(mid)
+
+    return sampled
 
 
 def search_chunks(repo_id: str, query: str, top_k: int = 8) -> list[dict]:
@@ -228,6 +330,33 @@ def search_chunks(repo_id: str, query: str, top_k: int = 8) -> list[dict]:
             f"No ingested data found for repo_id={repo_id}. Ingest it first."
         ) from e
 
+    # Document sources: bypass code-vs-doc heuristics and number boosting
+    if repo_id.startswith("doc_"):
+        if _wants_overview(query):
+            overview = _get_document_overview_context(repo_id)
+            if overview:
+                return overview
+
+        query_vector = embed_text(query)
+        collection = client.get_collection(name)
+        results = collection.query(query_embeddings=[query_vector], n_results=top_k)
+
+        candidates = []
+        if results.get("ids") and results["ids"][0]:
+            for i in range(len(results["ids"][0])):
+                metadata = results["metadatas"][0][i]
+                distance = results["distances"][0][i]
+                candidates.append(
+                    {
+                        "text": results["documents"][0][i],
+                        "metadata": metadata,
+                        "distance": distance,
+                        "similarity": round(1 - distance, 4),
+                    }
+                )
+        candidates.sort(key=lambda c: c["similarity"], reverse=True)
+        return candidates[:top_k]
+
     if _wants_overview(query):
         overview = _get_overview_context(repo_id)
         if overview:
@@ -240,6 +369,9 @@ def search_chunks(repo_id: str, query: str, top_k: int = 8) -> list[dict]:
     fetch_k = max(top_k * 2, 10) if not query_numbers else max(top_k * 2, 40)
     collection = client.get_collection(name)
     results = collection.query(query_embeddings=[query_vector], n_results=fetch_k)
+
+    if not results.get("ids") or not results["ids"][0]:
+        return []
 
     candidates = []
     for i in range(len(results["ids"][0])):
