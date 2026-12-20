@@ -5,12 +5,12 @@
 
 ---
 
-## 1. As-is (verified from repo, commit f3f5ffd)
-- Unit of work = **one repo_id** (or `doc_<sha1>`). One Chroma collection per repo. No users.
-- Backend routes: `POST /api/ingest/repo`, `POST /api/documents/upload`, `POST /api/query`, `GET /api/repo/{id}/file`, `DELETE /api/repo/{id}`, `GET /api/llm/status`.
-- Services: `repo_clone, file_filter, ast_parser, chunker, document_loader, embeddings (mpnet), vector_store (Chroma), query_pipeline (assemble → llm.generate → verify citations), llm (ollama|gemini|groq + fallback)`.
-- Frontend: chat history in `localStorage` (`repogpt_repo_history`, `repogpt_chat_messages_<id>`); routes `/`, `/app`, `/processing`, `/chat`, plus static mocks `/explorer /architecture /pr-review`.
-- CORS hardcoded to localhost. Ingestion is synchronous. Repos live on local disk.
+## 1. Current state (post-Day 4)
+- Unit of work = per-user **Notebooks** (`notebooks` table, `user_id` from Supabase JWT) containing multiple **Sources** (`github` repos or `document` files), indexed into Postgres + `pgvector` (`source_chunks`).
+- Backend routes: `/api/v1/me`, `/api/v1/notebooks`, `/api/v1/sources` (`ingest/repo`, `ingest/document`, `{source_id}/status`, `{source_id}/file`, `{source_id}` DELETE), `/api/v1/notebooks/{id}/chat`, `/api/v1/notebooks/{id}/notes`, plus `GET /api/llm/status`, `GET /health`, `GET /ready`. Legacy routes (`/api/ingest/*`, `/api/query`, `/api/documents/*`, `/api/repo/*`) and ChromaDB have been removed.
+- Services: `repo_clone.shallow_clone_to_path`, `file_filter`, `ast_parser`, `chunker`, `document_loader`, `embeddings (all-mpnet-base-v2)`, `notebook_ingest` (background indexing), `retrieval` (pgvector cosine + heuristics), `query_pipeline` (`answer_from_matches` → `llm.generate` → containment citation verification), `llm` (`ollama|gemini|groq` + fallback).
+- Frontend: Supabase GitHub OAuth (`/login`, `/auth/callback`), Next.js `proxy.js` protecting `/app/**`, `/app` notebooks dashboard, and `/app/notebooks/[id]` 3-pane workspace (Sources + polling, Chat Q&A + clickable citations + `CitationDrawer`, Studio notes). Legacy routes (`/legacy`, `/chat`, `/processing`, `/explorer`, `/architecture`, `/pr-review`) and `localStorage` chat history have been removed.
+- CORS uses configurable `CORS_ORIGINS` (`http://localhost:3000` default). Ingestion runs asynchronously in background tasks with per-source status polling.
 
 ## 2. Target concept
 ```

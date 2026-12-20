@@ -1,48 +1,48 @@
 # RepoGPT
 
-Chat with GitHub repos and documents; source-grounded answers with file/line citations.
+**Chat with GitHub repositories and documents in multi-source Notebooks — with `pgvector` semantic search, multi-provider LLMs, and line-level citation verification.**
 
 ---
 
 ## Features
 
-- **Repository Chat with Verified Citations:** Paste any public GitHub repository URL, ask questions in natural language, and click `[source: file:start-end]` citations to inspect the exact source file.
-- **Document Analyzer:** Upload PDF, DOCX, TXT, or Markdown files (up to 10 MB) and ask factual or analytical questions with page/section-pinned citations (`filename · p.X`).
-- **Multi-Provider LLM Layer:** Supports local **Ollama**, **Google Gemini**, and **Groq** with configurable context budgets, overload failover, and automatic Ollama fallback.
-- **In-App Source File Viewer:** Inspect full repository files with line numbers and copy support directly alongside the chat and 3D knowledge graph.
-- **Persistent Chat History:** Client-side conversation history per repository/document with instant switching and full backend + storage cleanup on delete.
+- **Multi-Source Notebook Workspaces (`/app/notebooks/[id]`):** Group multiple GitHub repositories and uploaded documents (`PDF`, `DOCX`, `TXT`, `MD`) inside isolated per-user notebooks, toggle active sources on/off, and pin answers to Studio notes.
+- **3-Pane Workspace + Citation Drawer:** Asynchronous ingestion progress chips (`pending` → `processing` → `ready`/`failed`), grounded chat replies with `Verified` badges, and a slide-over `CitationDrawer` that opens the cited source file or document page and highlights exact line ranges.
+- **AST-Aware Code & Document Indexing:** Python code is parsed via `ast` into function/class blocks while other code files and documents are chunked cleanly with line/page metadata.
+- **Multi-Provider LLM Layer + Ollama Fallback:** Run completely local with **Ollama**, or use **Google Gemini** or **Groq** with optional automatic fallback to local Ollama on rate-limit (`429`) or provider errors (`503`).
+- **Supabase Auth & Postgres Persistence:** GitHub OAuth sign-in (`/login`), Next.js `proxy.js` route protection on `/app/**`, Supabase JWT validation on every `/api/v1/*` call, and `pgvector` (768-dim `all-mpnet-base-v2`) storage via SQLAlchemy + Alembic.
 
 ---
 
 ## Tech Stack
 
-- **Frontend (`repogpt-ui`):** Next.js 16 (App Router, Turbopack), React 19, Tailwind CSS v4, Lucide React, Three.js
-- **Backend (`repogpt-backend`):** FastAPI, Pydantic Settings, ChromaDB, `sentence-transformers` (`all-mpnet-base-v2`), GitPython, `pypdf`, `python-docx`, `ollama`, `google-genai`, `groq`
-- **Testing:** `pytest` + `pytest-cov` (backend), `vitest` (frontend)
+| Layer | Technologies |
+|---|---|
+| **Frontend (`repogpt-ui`)** | Next.js (`^16.2.12`, App Router), React `19.2.4`, Tailwind CSS v4, `@supabase/ssr`, `lucide-react`, Vitest `^5.1.0` |
+| **Backend (`repogpt-backend`)** | Python, FastAPI, Uvicorn, SQLAlchemy `>=2`, Alembic, Postgres + `pgvector`, `psycopg`, `pyjwt[crypto]` |
+| **RAG & Parsing** | `gitpython`, `ast`, `pypdf`, `python-docx`, `sentence-transformers` (`all-mpnet-base-v2`, 768 dims) |
+| **LLM Providers** | Ollama (`llama3.1:8b`), Google Gemini (`google-genai`), Groq (`groq`) |
 
 ---
 
 ## Architecture Overview
 
 ```text
-GitHub URL / Document (PDF, DOCX, TXT, MD)
-  │
-  ▼
-Ingest & Filter (GitPython / pypdf / python-docx)
-  │
-  ▼
-AST Parse (Python) & Chunking
-  │
-  ▼
-Local Embeddings (all-mpnet-base-v2) ──▶ ChromaDB (per-source collection)
-                                              │
-User Question + Chat History ─────────────────┴──▶ Similarity Search + Context Assembly
-                                                          │
-                                                          ▼
-                                             LLM Provider (Ollama / Gemini / Groq)
-                                                          │
-                                                          ▼
-                                             Citation Verification ──▶ Chat UI
+GitHub URL / Document Upload
+   │  (POST /api/v1/notebooks/{id}/sources/repo | document -> 202 Accepted)
+   ▼
+Background Ingest (notebook_ingest.py)
+   ├─ repo_clone.shallow_clone_to_path -> file_filter -> ast_parser -> chunker
+   └─ document_loader (PDF/DOCX/TXT/MD + magic-byte checks) -> chunker
+   │
+   ▼
+Embeddings (all-mpnet-base-v2, 768-dim) ──▶ Postgres + pgvector (source_chunks)
+   │
+   ▼
+User Question (POST /api/v1/notebooks/{id}/chat)
+   └─▶ retrieval.py (pgvector cosine + heuristics + per-source diversity cap)
+   └─▶ query_pipeline.py (answer_from_matches -> llm.generate [Ollama|Gemini|Groq])
+   └─▶ Containment citation verification (file_path:start-end / p.N)
 ```
 
 ---
@@ -56,38 +56,44 @@ cd repogpt-backend
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env
+copy .env.example .env
 ```
 
-Edit `repogpt-backend/.env` to choose your LLM provider (defaults to local Ollama), then start the API server:
+Edit `repogpt-backend/.env` to set `DATABASE_URL` (Supabase Session Pooler port `5432`), `SUPABASE_URL`, and your chosen `LLM_PROVIDER` (`ollama`, `gemini`, or `groq`), then apply migrations and start FastAPI:
 
 ```powershell
+.\venv\Scripts\alembic.exe upgrade head
 .\venv\Scripts\uvicorn.exe app.main:app --reload --reload-dir app --port 8000
 ```
 
-- API docs: `http://localhost:8000/docs`
 - Health check: `http://localhost:8000/health`
-- Provider status: `GET http://localhost:8000/api/llm/status`
+- DB readiness: `http://localhost:8000/ready`
+- LLM status: `http://localhost:8000/api/llm/status`
 
 ### 2. Frontend (`repogpt-ui`)
 
 ```powershell
 cd repogpt-ui
 npm install
-Copy-Item .env.local.example .env.local
+copy .env.local.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Edit `repogpt-ui/.env.local` with `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, then open `http://localhost:3000`.
 
 ---
 
-## Environment Variables
+## Environment Variables (Names Only)
 
-See [repogpt-backend/.env.example](repogpt-backend/.env.example) and [repogpt-ui/.env.local.example](repogpt-ui/.env.local.example) for full templates and defaults. Never commit `.env` or `.env.local`.
+See `repogpt-backend/.env.example` and `repogpt-ui/.env.local.example` for full examples and defaults.
 
-- **Backend (`repogpt-backend/.env`):** `LLM_PROVIDER`, `LLM_FALLBACK_TO_OLLAMA`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_HOST`, `OLLAMA_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `GROQ_MODEL`, `MAX_CONTEXT_CHARS`, `MAX_CONTEXT_CHARS_GEMINI`, `MAX_CONTEXT_CHARS_GROQ`, `REPOS_STORAGE_DIR`, `DOCUMENTS_STORAGE_DIR`, `CHROMA_PERSIST_DIRECTORY`, `MAX_UPLOAD_MB`, `EMBEDDING_MODEL`
-- **Frontend (`repogpt-ui/.env.local`):** `NEXT_PUBLIC_API_URL`
+- **Backend (`repogpt-backend/.env`):**
+  - LLM & fallback: `LLM_PROVIDER`, `LLM_FALLBACK_TO_OLLAMA`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_HOST`, `OLLAMA_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `GROQ_MODEL`
+  - Budgets & limits: `MAX_CONTEXT_CHARS`, `MAX_CONTEXT_CHARS_GEMINI`, `MAX_CONTEXT_CHARS_GROQ`, `MAX_UPLOAD_MB`, `MAX_SOURCES_PER_NOTEBOOK`, `MAX_ACTIVE_JOBS_PER_USER`, `MAX_REPO_MB`, `MAX_REPO_FILES`, `MAX_REPO_FILE_BYTES`, `DAILY_QUERY_LIMIT`
+  - Storage & embeddings: `REPOS_STORAGE_DIR`, `DOCUMENTS_STORAGE_DIR`, `EMBEDDING_MODEL` (`all-mpnet-base-v2` — do not change after indexing)
+  - Database, auth & CORS: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `CORS_ORIGINS`
+- **Frontend (`repogpt-ui/.env.local`):**
+  - `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 
 ---
 
@@ -96,13 +102,15 @@ See [repogpt-backend/.env.example](repogpt-backend/.env.example) and [repogpt-ui
 ### Backend
 ```powershell
 cd repogpt-backend
-.\venv\Scripts\pytest.exe tests\ --cov=app --cov-report=term-missing
+.\venv\Scripts\python.exe -m pytest -q --cov=app --cov-report=term-missing
 ```
+Optional DB integration tests run when `RUN_DB_INTEGRATION=1` is set alongside a test PostgreSQL/`pgvector` database.
 
 ### Frontend
 ```powershell
 cd repogpt-ui
 npm test
+npm run lint
 npm run build
 ```
 
@@ -115,33 +123,37 @@ RepoGPT/
 ├── README.md
 ├── RepoGPT_Project_Handoff.md
 ├── docs/
+│   ├── ARCHITECTURE.md
 │   ├── prompts/
 │   └── reports/
 ├── repogpt-backend/
+│   ├── alembic/                  # SQLAlchemy + pgvector migrations (0001_initial.py)
 │   ├── app/
-│   │   ├── core/          # Settings and environment configuration
-│   │   ├── routers/       # ingest, documents, query, files, llm_status
-│   │   ├── scripts/       # Utility CLI helpers
-│   │   └── services/      # clone, filter, AST, chunker, embeddings, vector store, LLM, RAG
-│   ├── storage/           # Local repos, uploaded docs, ChromaDB (gitignored)
-│   └── tests/             # pytest suite
+│   │   ├── api/v1/               # Authenticated notebooks, sources, chats, notes, me routes
+│   │   ├── auth/                 # Supabase JWT verification (JWKS + HS256 fallback)
+│   │   ├── core/                 # Pydantic settings & budgets
+│   │   ├── db/                   # Models, session, user-scoped repositories
+│   │   ├── routers/              # llm_status.py (/api/llm/status)
+│   │   └── services/             # clone, filter, AST, loaders, chunker, embeddings, ingest, retrieval, query_pipeline, llm
+│   ├── tests/
+│   ├── .env.example
+│   └── requirements.txt
 └── repogpt-ui/
-    ├── app/               # Marketing landing (/), ingest (/app), /processing, /chat, previews
-    ├── components/        # Marketing components, Sidebar, TopNav, MessageContent, backgrounds
-    └── lib/               # API client, chatHistory, Three.js scene hook, marketing content
+    ├── app/                      # /, /login, /auth/callback, /app, /app/notebooks/[id]
+    ├── components/               # marketing/*, notebooks/*, Sidebar, UserMenu, MessageContent
+    ├── lib/                      # api.js, sourceValidation.js, useSourcePolling.js, authRedirect.js, supabase/*
+    ├── test/                     # Vitest suite
+    ├── proxy.js                  # Protects /app/** routes via Supabase session check
+    └── .env.local.example
 ```
 
 ---
 
 ## Roadmap
 
-- Persistent database + user authentication
-- Interactive notebook workspace
-- Mind map & live architecture graph generation
-- Production cloud deployment
-
----
+- Completed: Supabase JWT Auth + Postgres/`pgvector` migrations (Day 1), GitHub OAuth + Notebooks dashboard (Day 2), Multi-source async ingestion + retrieval + chat API (Day 3), 3-pane Notebook Workspace UI + legacy cleanup (Day 4).
+- Upcoming Studio features: Notebook Brief, Mind Map, and Architecture Map generators.
 
 ## License
 
-MIT License (placeholder — add `LICENSE` file before public distribution).
+License TBD.
