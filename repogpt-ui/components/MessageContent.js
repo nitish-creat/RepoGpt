@@ -11,6 +11,7 @@ import { Copy, Check } from "lucide-react";
  * without asking the model to change its output format.
  */
 function parseMessageContent(text) {
+  if (!text || typeof text !== "string") return [];
   const parts = [];
   const codeBlockRegex = /```(\w+)?\n?([\s\S]*?)```/g;
   let lastIndex = 0;

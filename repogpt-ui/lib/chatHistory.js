@@ -18,6 +18,24 @@
 const HISTORY_KEY = "repogpt_repo_history";
 const MESSAGES_KEY_PREFIX = "repogpt_chat_messages_";
 
+function safeSetItem(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // If quota exceeded, drop the oldest repo conversation to make room
+    try {
+      const history = getRepoHistory();
+      if (history.length > 1) {
+        const oldest = history[history.length - 1];
+        deleteRepoHistory(oldest.repo_id);
+        localStorage.setItem(key, value);
+      }
+    } catch {
+      // Storage unavailable or full, fail safely without crashing
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Repo history list
 // ---------------------------------------------------------------------------
@@ -26,35 +44,40 @@ const MESSAGES_KEY_PREFIX = "repogpt_chat_messages_";
 export function getRepoHistory() {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    // Entries without type (existing localStorage data) must be treated as "repo"
+    return parsed.map((entry) => ({
+      ...entry,
+      type: entry.type || "repo",
+    }));
   } catch {
     return [];
   }
 }
 
 /**
- * Add a new repo or bump an existing one to the top of the history list.
+ * Add a new repo/document or bump an existing one to the top of the history list.
  *
- * @param {{ repo_id: string, repo_url: string }} entry
+ * @param {{ repo_id: string, repo_url?: string|null, type?: "repo"|"document", label?: string|null }} entry
  */
-export function upsertRepoHistory({ repo_id, repo_url }) {
+export function upsertRepoHistory({ repo_id, repo_url = null, type = "repo", label = null }) {
   const history = getRepoHistory();
 
-  // Derive a human-readable label from the URL.
-  // "https://github.com/owner/repo" → "owner/repo"
-  const label = deriveLabel(repo_url);
+  // Explicit label wins; deriveLabel only for repos
+  const finalLabel = label || (repo_url ? deriveLabel(repo_url) : repo_id);
 
-  // Remove any prior entry for this repo so we can re-insert at the top.
+  // Remove any prior entry for this repo/document so we can re-insert at the top.
   const filtered = history.filter((h) => h.repo_id !== repo_id);
 
   filtered.unshift({
     repo_id,
-    repo_url,
-    label,
+    repo_url: repo_url || null,
+    type: type || "repo",
+    label: finalLabel,
     last_active_at: new Date().toISOString(),
   });
 
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(filtered));
+  safeSetItem(HISTORY_KEY, JSON.stringify(filtered));
 }
 
 /**
@@ -69,7 +92,7 @@ export function touchRepoHistory(repo_id) {
     // Move to the top so "most recently active" stays sorted.
     const [entry] = history.splice(idx, 1);
     history.unshift(entry);
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    safeSetItem(HISTORY_KEY, JSON.stringify(history));
   }
 }
 
@@ -80,7 +103,7 @@ export function touchRepoHistory(repo_id) {
  */
 export function deleteRepoHistory(repo_id) {
   const history = getRepoHistory().filter((h) => h.repo_id !== repo_id);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  safeSetItem(HISTORY_KEY, JSON.stringify(history));
   clearRepoMessages(repo_id);
   return history;
 }
@@ -101,7 +124,7 @@ export function getRepoMessages(repo_id) {
 
 /** Save messages for a specific repo. */
 export function setRepoMessages(repo_id, messages) {
-  localStorage.setItem(
+  safeSetItem(
     MESSAGES_KEY_PREFIX + repo_id,
     JSON.stringify(messages),
   );

@@ -15,12 +15,32 @@ class ApiError extends Error {
   }
 }
 
+function formatErrorDetail(detail, fallback) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((e) => (e && e.msg ? e.msg : String(e))).join("; ");
+  }
+  if (typeof detail === "object" && detail !== null) {
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 async function request(path, options = {}) {
   let res;
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+  const headers = isFormData
+    ? { ...(options.headers || {}) }
+    : { "Content-Type": "application/json", ...(options.headers || {}) };
+
   try {
     res = await fetch(`${API_BASE_URL}${path}`, {
-      headers: { "Content-Type": "application/json" },
       ...options,
+      headers,
     });
   } catch {
     // fetch() throws on network failure (backend not running, CORS block, etc.)
@@ -33,7 +53,9 @@ async function request(path, options = {}) {
   const data = await res.json().catch(() => null);
 
   if (!res.ok) {
-    throw new ApiError(data?.detail || `Request failed (${res.status})`, res.status);
+    const fallback = `Request failed (${res.status})`;
+    const message = formatErrorDetail(data?.detail, fallback) || fallback;
+    throw new ApiError(message, res.status);
   }
 
   return data;
@@ -48,10 +70,37 @@ export function ingestRepo(repoUrl) {
 }
 
 /** Phase 7-11: embed the question, retrieve chunks, call the LLM, verify. */
-export function queryRepo(repoId, question, topK = 5) {
+export function queryRepo(repoId, question, topK = 8, history = []) {
   return request("/api/query", {
     method: "POST",
-    body: JSON.stringify({ repo_id: repoId, question, top_k: topK }),
+    body: JSON.stringify({ repo_id: repoId, question, top_k: topK, history }),
+  });
+}
+
+/** Fetch raw content of a specific file in a repo. */
+export function getFileContent(repoId, filePath) {
+  return request(
+    `/api/repo/${encodeURIComponent(repoId)}/file?path=${encodeURIComponent(filePath)}`,
+    {
+      method: "GET",
+    }
+  );
+}
+
+/** Delete a repo's backend data (ChromaDB collection + cloned files). */
+export function deleteRepo(repoId) {
+  return request(`/api/repo/${encodeURIComponent(repoId)}`, {
+    method: "DELETE",
+  });
+}
+
+/** Upload and ingest a document (PDF, DOCX, TXT, MD). */
+export function uploadDocument(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request("/api/documents/upload", {
+    method: "POST",
+    body: formData,
   });
 }
 

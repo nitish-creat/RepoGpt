@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import TopNav from "@/components/TopNav";
+import PreviewBadge from "@/components/PreviewBadge";
 import { GitMerge, FileText, AlertTriangle, Info, Lightbulb, Brain, Copy, CheckCircle2 } from "lucide-react";
 
 function DiffLine({ oldNum, newNum, content, type = "context" }) {
@@ -108,6 +109,7 @@ export default function PrReviewPage() {
                 <GitMerge size={20} className="text-secondary" />
                 <h2 className="text-xl font-semibold">Refactor auth middleware for edge compatibility</h2>
                 <span className="font-mono text-sm text-on-surface-variant">#492</span>
+                <PreviewBadge />
               </div>
               <div className="flex items-center gap-sm font-mono text-xs">
                 <span className="px-2 py-1 rounded-sm bg-surface-container text-on-surface-variant border border-outline-variant">

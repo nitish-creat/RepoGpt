@@ -14,10 +14,15 @@ import {
   ShieldAlert,
   Boxes,
   FileCode2,
+  FileText,
+  X,
+  Copy,
+  Check,
+  Loader2,
 } from "lucide-react";
-import { queryRepo, ApiError } from "@/lib/api";
+import { queryRepo, getFileContent, ApiError } from "@/lib/api";
 import MessageContent from "@/components/MessageContent";
-import { getRepoMessages, setRepoMessages, touchRepoHistory } from "@/lib/chatHistory";
+import { getRepoMessages, setRepoMessages, touchRepoHistory, getRepoHistory } from "@/lib/chatHistory";
 
 const KnowledgeGraphBackground = dynamic(() => import("@/components/KnowledgeGraphBackground"), {
   ssr: false,
@@ -33,7 +38,11 @@ function ChatContent() {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [lastSources, setLastSources] = useState([]);
+  const [activeFile, setActiveFile] = useState(null); // { filePath, loading, error, data }
+  const [copiedFileContent, setCopiedFileContent] = useState(false);
+  const [sourceType, setSourceType] = useState("repo");
   const scrollRef = useRef(null);
+  const skipNextPersistRef = useRef(false);
 
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -52,8 +61,12 @@ function ChatContent() {
       // hydration mismatch that a useState initializer reading storage
       // directly used to cause (§5 point 3).
       const saved = getRepoMessages(urlRepoId);
+      skipNextPersistRef.current = true;
       setMessages(saved);
       setRepoId(urlRepoId);
+      const historyEntry = getRepoHistory().find((h) => h.repo_id === urlRepoId);
+      const isDoc = historyEntry?.type === "document" || urlRepoId.startsWith("doc_");
+      setSourceType(isDoc ? "document" : "repo");
       // Keep sessionStorage in sync so the "navigate to /chat without
       // ?repo_id" fallback below still works.
       sessionStorage.setItem("repogpt_last_repo_id", urlRepoId);
@@ -68,12 +81,16 @@ function ChatContent() {
       setRepoId(stored);
       router.replace(`/chat?repo_id=${encodeURIComponent(stored)}`);
     } else {
-      router.replace("/");
+      router.replace("/app");
     }
   }, [urlRepoId, router]);
 
   // ── Persist messages whenever they change (per-repo key) ──
   useEffect(() => {
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     if (repoId) {
       setRepoMessages(repoId, messages);
     }
@@ -83,9 +100,52 @@ function ChatContent() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, thinking]);
 
+  async function handleOpenFile(filePath) {
+    if (!repoId || !filePath) return;
+    setActiveFile({ filePath, loading: true, error: null, data: null });
+    setCopiedFileContent(false);
+
+    try {
+      const data = await getFileContent(repoId, filePath);
+      setActiveFile({ filePath, loading: false, error: null, data });
+    } catch (err) {
+      const errorMsg =
+        err instanceof ApiError
+          ? err.message
+          : "Could not load file content.";
+      setActiveFile({ filePath, loading: false, error: errorMsg, data: null });
+    }
+  }
+
+  function handleCopyFile() {
+    if (!activeFile?.data?.content) return;
+    navigator.clipboard?.writeText(activeFile.data.content);
+    setCopiedFileContent(true);
+    setTimeout(() => setCopiedFileContent(false), 1500);
+  }
+
+  function formatSourceLabel(s) {
+    if (sourceType !== "document") {
+      return `${s.file_path}:${s.start_line}`;
+    }
+    const pageStr =
+      s.start_line === s.end_line
+        ? `p.${s.start_line}`
+        : `pp.${s.start_line}–${s.end_line}`;
+    return `${s.file_path} · ${pageStr}`;
+  }
+
   async function handleSend() {
     const text = input.trim();
     if (!text || thinking || !repoId) return;
+
+    const history = messages
+      .filter((m) => !m.isError && m.text)
+      .slice(-6)
+      .map((m) => ({
+        role: m.role === "ai" ? "assistant" : "user",
+        text: m.text,
+      }));
 
     const userMsg = { id: Date.now(), role: "user", text };
     setMessages((prev) => [...prev, userMsg]);
@@ -93,7 +153,7 @@ function ChatContent() {
     setThinking(true);
 
     try {
-      const result = await queryRepo(repoId, text);
+      const result = await queryRepo(repoId, text, 8, history);
       setLastSources(result.sources || []);
       setMessages((prev) => [
         ...prev,
@@ -126,6 +186,8 @@ function ChatContent() {
     }
   }
 
+  const fileLines = activeFile?.data?.content ? activeFile.data.content.split("\n") : [];
+
   return (
     <div className="flex h-screen w-screen overflow-hidden">
       <Sidebar activeHref="/chat" currentRepoId={repoId} />
@@ -136,9 +198,15 @@ function ChatContent() {
           {/* Header */}
           <div className="px-md py-3 border-b border-white/5 flex items-center gap-sm bg-surface/60 backdrop-blur-md z-10">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-primary/80 to-secondary/60 flex items-center justify-center">
-              <Boxes size={14} className="text-surface-container-lowest" />
+              {sourceType === "document" ? (
+                <FileText size={14} className="text-surface-container-lowest" />
+              ) : (
+                <Boxes size={14} className="text-surface-container-lowest" />
+              )}
             </div>
-            <h2 className="text-sm font-semibold text-on-surface">Repo Chat</h2>
+            <h2 className="text-sm font-semibold text-on-surface">
+              {sourceType === "document" ? "Document Chat" : "Repo Chat"}
+            </h2>
             <span className="flex items-center gap-1.5 text-[11px] text-secondary/70 ml-auto font-mono truncate max-w-[220px]">
               <span className="w-1.5 h-1.5 rounded-full bg-secondary/60 animate-pulse flex-shrink-0" />
               {repoId}
@@ -153,12 +221,20 @@ function ChatContent() {
             {messages.length === 0 && (
               <div className="h-full flex flex-col items-center justify-center text-center px-lg gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary/20 to-secondary/10 flex items-center justify-center border border-white/5">
-                  <Boxes size={24} className="text-primary/60" />
+                  {sourceType === "document" ? (
+                    <FileText size={24} className="text-primary/60" />
+                  ) : (
+                    <Boxes size={24} className="text-primary/60" />
+                  )}
                 </div>
                 <div>
-                  <p className="text-on-surface/70 text-sm">Repository ingested and ready.</p>
+                  <p className="text-on-surface/70 text-sm">
+                    {sourceType === "document" ? "Document ready." : "Repository ingested and ready."}
+                  </p>
                   <p className="text-on-surface-variant/50 text-xs mt-1">
-                    Ask anything about the code — structure, logic, or specific files.
+                    {sourceType === "document"
+                      ? "Ask anything about the document content, sections, or tables."
+                      : "Ask anything about the code — structure, logic, or specific files."}
                   </p>
                 </div>
               </div>
@@ -188,19 +264,33 @@ function ChatContent() {
                         </span>
                         {msg.verification && (
                           <span
-                            title={msg.verification.detail || "Citations verified"}
+                            title={
+                              msg.verification.verified
+                                ? msg.verification.detail || "Citations verified"
+                                : msg.verification.reason === "no_citations"
+                                  ? "Answered using general AI knowledge (no direct file citations)"
+                                  : msg.verification.detail || "Unverified citations"
+                            }
                             className={`inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded-full transition-colors ${
                               msg.verification.verified
                                 ? "text-secondary/80 bg-secondary/[0.08] border border-secondary/15"
-                                : "text-on-surface-variant/60 bg-surface-container-high/50 border border-white/5"
+                                : msg.verification.reason === "no_citations"
+                                  ? "text-primary/80 bg-primary/[0.08] border border-primary/15"
+                                  : "text-on-surface-variant/60 bg-surface-container-high/50 border border-white/5"
                             }`}
                           >
                             {msg.verification.verified ? (
                               <ShieldCheck size={10} />
+                            ) : msg.verification.reason === "no_citations" ? (
+                              <Info size={10} />
                             ) : (
                               <ShieldAlert size={10} />
                             )}
-                            {msg.verification.verified ? "Verified" : "Unverified"}
+                            {msg.verification.verified
+                              ? "Verified"
+                              : msg.verification.reason === "no_citations"
+                                ? "General AI"
+                                : "Unverified"}
                           </span>
                         )}
                       </div>
@@ -225,22 +315,36 @@ function ChatContent() {
                             Sources
                           </span>
                           <div className="flex flex-wrap gap-1.5">
-                            {msg.sources.map((s, i) => (
-                              <span
-                                key={i}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high/60 border border-white/[0.06] font-mono text-[11px] text-on-surface-variant/80 hover:border-secondary/20 hover:text-secondary/80 transition-colors cursor-default"
-                                title={`${s.file_path}:${s.start_line}-${s.end_line} (${(s.similarity * 100).toFixed(1)}% similarity)`}
-                              >
-                                <FileCode2 size={11} className="text-secondary/50 flex-shrink-0" />
-                                <span className="truncate max-w-[180px]">{s.file_path}</span>
-                                <span className="text-on-surface-variant/40">
-                                  :{s.start_line}
-                                </span>
-                                <span className="text-on-surface-variant/30 text-[10px]">
-                                  {(s.similarity * 100).toFixed(0)}%
-                                </span>
-                              </span>
-                            ))}
+                            {msg.sources.map((s, i) =>
+                              sourceType === "document" ? (
+                                <div
+                                  key={i}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high/60 border border-white/[0.06] font-mono text-[11px] text-on-surface-variant/80 cursor-default text-left"
+                                >
+                                  <FileText size={11} className="text-secondary/60 flex-shrink-0" />
+                                  <span className="truncate max-w-[200px]">{formatSourceLabel(s)}</span>
+                                  <span className="text-on-surface-variant/30 text-[10px]">
+                                    {(s.similarity * 100).toFixed(0)}%
+                                  </span>
+                                </div>
+                              ) : (
+                                <button
+                                  key={i}
+                                  onClick={() => handleOpenFile(s.file_path)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high/60 border border-white/[0.06] font-mono text-[11px] text-on-surface-variant/80 hover:border-secondary/30 hover:text-secondary hover:bg-secondary/[0.08] transition-colors cursor-pointer text-left"
+                                  title={`Click to view full content of ${s.file_path}`}
+                                >
+                                  <FileCode2 size={11} className="text-secondary/60 flex-shrink-0" />
+                                  <span className="truncate max-w-[180px]">{s.file_path}</span>
+                                  <span className="text-on-surface-variant/40">
+                                    :{s.start_line}
+                                  </span>
+                                  <span className="text-on-surface-variant/30 text-[10px]">
+                                    {(s.similarity * 100).toFixed(0)}%
+                                  </span>
+                                </button>
+                              )
+                            )}
                           </div>
                         </div>
                       )}
@@ -327,40 +431,167 @@ function ChatContent() {
           </div>
         </section>
 
-        {/* Right: 3D Knowledge Graph */}
-        <section className="w-[40%] h-full relative bg-surface-container-lowest overflow-hidden">
-          <div className="absolute inset-0 w-full h-full opacity-80 pointer-events-none mix-blend-screen">
-            <KnowledgeGraphBackground />
-          </div>
-
-          <div className="relative z-10 w-full h-full flex flex-col p-md pointer-events-none">
-            <div className="flex justify-between items-start">
-              <div className="glass-card px-sm py-xs rounded-lg pointer-events-auto flex items-center gap-xs">
-                <span className="font-mono text-xs tracking-wide text-secondary">
-                  Knowledge Graph
-                </span>
-              </div>
-            </div>
-
-            {lastSources.length > 0 && (
-              <div className="mt-auto pointer-events-auto glass-card rounded-xl p-sm w-full max-w-[24rem] ml-auto">
-                <div className="flex items-center gap-xs mb-sm">
-                  <Info size={16} className="text-secondary" />
-                  <span className="font-mono text-xs">Last Retrieved Chunks</span>
-                </div>
-                <div className="space-y-xs font-mono text-xs max-h-48 overflow-y-auto">
-                  {lastSources.map((s, i) => (
-                    <div key={i} className="flex justify-between gap-2">
-                      <span className="text-primary truncate">{s.file_path}</span>
-                      <span className="text-on-surface-variant flex-shrink-0">
-                        {(s.similarity * 100).toFixed(0)}%
+        {/* Right: 3D Knowledge Graph OR File Editor View */}
+        <section className="w-[40%] h-full relative bg-surface-container-lowest flex flex-col overflow-hidden">
+          {activeFile ? (
+            /* ── Full-File Viewer Panel (VS Code Style) ── */
+            <div className="w-full h-full flex flex-col bg-[#0a0e1a] border-l border-white/5">
+              {/* Header */}
+              <div className="px-md py-3 border-b border-white/5 flex items-center justify-between bg-surface/60 backdrop-blur-md z-10">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-secondary/10 border border-secondary/20 flex items-center justify-center flex-shrink-0">
+                    <FileCode2 size={14} className="text-secondary" />
+                  </div>
+                  <div className="min-w-0 flex flex-col">
+                    <span className="font-mono text-xs font-semibold text-on-surface truncate" title={activeFile.filePath}>
+                      {activeFile.filePath}
+                    </span>
+                    {activeFile.data && (
+                      <span className="font-mono text-[10px] text-on-surface-variant/50">
+                        {activeFile.data.line_count} lines • {activeFile.data.size_kb} KB
                       </span>
-                    </div>
-                  ))}
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {activeFile.data && (
+                    <button
+                      onClick={handleCopyFile}
+                      className="flex items-center gap-1 font-mono text-[11px] px-2.5 py-1 rounded-lg bg-surface-container-high/60 hover:bg-surface-container-high border border-white/10 text-on-surface-variant hover:text-on-surface transition-colors"
+                      title="Copy full file content"
+                    >
+                      {copiedFileContent ? (
+                        <>
+                          <Check size={12} className="text-secondary" />
+                          <span className="text-secondary">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={12} />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setActiveFile(null)}
+                    className="p-1.5 rounded-lg text-on-surface-variant/60 hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                    title="Close file viewer (Back to Knowledge Graph)"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
               </div>
-            )}
-          </div>
+
+              {/* Panel Content */}
+              {activeFile.loading ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-md text-center gap-3">
+                  <Loader2 size={24} className="text-secondary animate-spin" />
+                  <p className="font-mono text-xs text-on-surface-variant/70">
+                    Fetching file content…
+                  </p>
+                </div>
+              ) : activeFile.error ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-md text-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-error/10 border border-error/20 flex items-center justify-center text-error">
+                    <ShieldAlert size={20} />
+                  </div>
+                  <div className="max-w-[280px]">
+                    <h3 className="font-mono text-xs font-semibold text-on-surface mb-1">
+                      Couldn't load this file
+                    </h3>
+                    <p className="font-mono text-[11px] text-error/80 leading-normal">
+                      {activeFile.error}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setActiveFile(null)}
+                    className="mt-2 font-mono text-[11px] px-3 py-1.5 rounded-lg bg-surface-container-high border border-white/10 text-on-surface-variant hover:text-on-surface transition-colors"
+                  >
+                    Return to Knowledge Graph
+                  </button>
+                </div>
+              ) : activeFile.data ? (
+                <div className="flex-1 overflow-auto bg-[#0a0e1a] font-mono text-xs leading-relaxed">
+                  <table className="w-full border-collapse">
+                    <tbody>
+                      {fileLines.map((line, idx) => (
+                        <tr key={idx} className="hover:bg-white/[0.03]">
+                          <td className="select-none text-right pr-3 pl-3 py-0.5 text-on-surface-variant/30 text-[11px] align-top w-12 border-r border-white/5 font-mono">
+                            {idx + 1}
+                          </td>
+                          <td className="pl-4 pr-4 py-0.5 whitespace-pre text-on-surface-variant font-mono align-top text-xs">
+                            {line || " "}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            /* ── Default: 3D Knowledge Graph View ── */
+            <>
+              <div className="absolute inset-0 w-full h-full opacity-80 pointer-events-none mix-blend-screen">
+                <KnowledgeGraphBackground />
+              </div>
+
+              <div className="relative z-10 w-full h-full flex flex-col p-md pointer-events-none">
+                <div className="flex justify-between items-start">
+                  <div className="glass-card px-sm py-xs rounded-lg pointer-events-auto flex items-center gap-xs">
+                    <span className="font-mono text-xs tracking-wide text-secondary">
+                      Knowledge Graph
+                    </span>
+                  </div>
+                </div>
+
+                {lastSources.length > 0 && (
+                  <div className="mt-auto pointer-events-auto glass-card rounded-xl p-sm w-full max-w-[24rem] ml-auto">
+                    <div className="flex items-center gap-xs mb-sm">
+                      <Info size={16} className="text-secondary" />
+                      <span className="font-mono text-xs">Last Retrieved Chunks</span>
+                    </div>
+                    <div className="space-y-xs font-mono text-xs max-h-48 overflow-y-auto">
+                      {lastSources.map((s, i) =>
+                        sourceType === "document" ? (
+                          <div
+                            key={i}
+                            className="w-full flex justify-between items-center gap-2 p-1.5 rounded-lg text-left"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <FileText size={12} className="text-secondary/60 flex-shrink-0" />
+                              <span className="text-primary text-xs truncate font-mono">
+                                {formatSourceLabel(s)}
+                              </span>
+                            </div>
+                            <span className="text-on-surface-variant flex-shrink-0 text-xs font-mono">
+                              {(s.similarity * 100).toFixed(0)}%
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            key={i}
+                            onClick={() => handleOpenFile(s.file_path)}
+                            className="w-full flex justify-between items-center gap-2 p-1.5 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer text-left group"
+                            title={`Click to view full content of ${s.file_path}`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <FileCode2 size={12} className="text-secondary/60 group-hover:text-secondary flex-shrink-0" />
+                              <span className="text-primary group-hover:text-secondary text-xs truncate font-mono">{s.file_path}</span>
+                            </div>
+                            <span className="text-on-surface-variant flex-shrink-0 text-xs font-mono">
+                              {(s.similarity * 100).toFixed(0)}%
+                            </span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </section>
       </main>
 

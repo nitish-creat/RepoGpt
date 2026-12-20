@@ -4,7 +4,11 @@ import { Search, Bell, Settings } from "lucide-react";
 
 const LINKS = ["Repositories", "Insights", "Security"];
 
-export default function TopNav({ active = "Repositories", searchPlaceholder = "Search RepoGPT..." }) {
+export default function TopNav({
+  active = "Repositories",
+  searchPlaceholder = "Search RepoGPT...",
+  extraContent = null,
+}) {
   return (
     <header className="fixed top-0 right-0 left-[240px] z-40 flex justify-between items-center px-md h-16 bg-surface/50 backdrop-blur-md border-b border-white/5 shadow-sm">
       <nav className="flex gap-md h-full">
@@ -23,6 +27,7 @@ export default function TopNav({ active = "Repositories", searchPlaceholder = "S
         ))}
       </nav>
       <div className="flex items-center gap-md">
+        {extraContent}
         <div className="relative hidden lg:block">
           <Search
             size={16}

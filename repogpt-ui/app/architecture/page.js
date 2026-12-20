@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
+import PreviewBadge from "@/components/PreviewBadge";
 import {
   MessageSquare,
   GitMerge as HubIcon,
@@ -134,6 +135,7 @@ export default function ArchitecturePage() {
             </a>
           </nav>
           <div className="flex items-center gap-sm">
+            <PreviewBadge />
             <div className="relative hidden lg:block">
               <Search size={18} className="absolute left-sm top-1/2 -translate-y-1/2 text-on-surface-variant" />
               <input

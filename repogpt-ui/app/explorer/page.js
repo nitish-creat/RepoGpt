@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import TopNav from "@/components/TopNav";
+import PreviewBadge from "@/components/PreviewBadge";
 import {
   ChevronRight,
   Folder,
@@ -234,7 +235,11 @@ export default function ExplorerPage() {
 
         {/* Editor area */}
         <main className="flex-1 bg-[#0A0E1A] flex flex-col relative">
-          <TopNav active="Repositories" searchPlaceholder="Search files, commits..." />
+          <TopNav
+            active="Repositories"
+            searchPlaceholder="Search files, commits..."
+            extraContent={<PreviewBadge />}
+          />
 
           <div className="mt-16 p-lg flex-1 overflow-y-auto">
             <div className="max-w-4xl mx-auto glass-panel rounded-xl overflow-hidden">

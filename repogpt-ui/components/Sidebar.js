@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,10 +15,12 @@ import {
   History,
   HelpCircle,
   MessageSquare,
+  FileText,
   MoreVertical,
   Trash2,
 } from "lucide-react";
 import { getRepoHistory, deleteRepoHistory } from "@/lib/chatHistory";
+import { deleteRepo } from "@/lib/api";
 
 const NAV_ITEMS = [
   { href: "/explorer", label: "Explorer", icon: FolderOpen },
@@ -41,6 +44,8 @@ export default function Sidebar({ activeHref, currentRepoId }) {
 
   // Which item's kebab menu is open (repo_id or null).
   const [menuOpen, setMenuOpen] = useState(null);
+  // Position for the portaled dropdown menu { top, right }.
+  const [menuPos, setMenuPos] = useState(null);
   // Which item is in "confirm delete?" state (repo_id or null).
   const [confirmId, setConfirmId] = useState(null);
   // Ref for the dropdown so we can detect outside clicks.
@@ -63,7 +68,11 @@ export default function Sidebar({ activeHref, currentRepoId }) {
   useEffect(() => {
     if (!menuOpen) return;
     function handleClickOutside(e) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target) &&
+        !e.target.closest('[data-kebab="true"]')
+      ) {
         setMenuOpen(null);
         setConfirmId(null);
       }
@@ -84,6 +93,15 @@ export default function Sidebar({ activeHref, currentRepoId }) {
       if (confirmId === repoId) {
         // Second click — actually delete.
         if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+
+        // Delete backend data (ChromaDB collection + cloned files) so
+        // re-ingesting the same repo later starts completely fresh.
+        // Fire-and-forget — don't block the UI on this network call.
+        deleteRepo(repoId).catch(() => {
+          // Backend might be down or the repo was already cleaned up;
+          // either way the localStorage cleanup below still proceeds.
+        });
+
         const updatedHistory = deleteRepoHistory(repoId);
         setRepoHistory(updatedHistory);
         setMenuOpen(null);
@@ -98,7 +116,7 @@ export default function Sidebar({ activeHref, currentRepoId }) {
               `/chat?repo_id=${encodeURIComponent(updatedHistory[0].repo_id)}`
             );
           } else {
-            router.replace("/?new=true");
+            router.replace("/app?new=true");
           }
         }
       } else {
@@ -131,10 +149,10 @@ export default function Sidebar({ activeHref, currentRepoId }) {
         </div>
       </div>
 
-      {/* CTA — navigates to "/?new=true" (force landing page) */}
+      {/* CTA — navigates to "/app?new=true" (force landing page) */}
       <div className="p-sm">
         <button
-          onClick={() => router.push("/?new=true")}
+          onClick={() => router.push("/app?new=true")}
           className="w-full py-2 px-sm rounded-lg bg-gradient-to-r from-primary-container to-inverse-primary text-white font-mono text-xs tracking-wide flex items-center justify-center gap-xs hover:brightness-110 transition-all shadow-[0_0_15px_rgba(160,120,255,0.2)]"
         >
           <Plus size={16} />
@@ -157,53 +175,70 @@ export default function Sidebar({ activeHref, currentRepoId }) {
                 <Link
                   href={`/chat?repo_id=${encodeURIComponent(entry.repo_id)}`}
                   className="flex items-center gap-sm px-sm py-1.5 rounded-lg text-sm text-on-surface-variant hover:bg-surface-container-high transition-colors"
-                  title={entry.repo_url}
+                  title={entry.repo_url || entry.label || entry.repo_id}
                 >
-                  <MessageSquare size={14} className="flex-shrink-0 text-secondary/70" />
+                  {entry.type === "document" ? (
+                    <FileText size={14} className="flex-shrink-0 text-secondary/70" />
+                  ) : (
+                    <MessageSquare size={14} className="flex-shrink-0 text-secondary/70" />
+                  )}
                   <span className="truncate flex-1 min-w-0">{entry.label}</span>
                 </Link>
 
                 {/* Kebab button — hidden by default, visible on hover */}
                 <button
+                  data-kebab="true"
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    setMenuOpen(menuOpen === entry.repo_id ? null : entry.repo_id);
-                    setConfirmId(null);
+                    if (menuOpen === entry.repo_id) {
+                      setMenuOpen(null);
+                      setConfirmId(null);
+                    } else {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setMenuPos({
+                        top: rect.bottom + 4,
+                        right: window.innerWidth - rect.right,
+                      });
+                      setMenuOpen(entry.repo_id);
+                      setConfirmId(null);
+                    }
                   }}
                   className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant/40 hover:text-on-surface-variant hover:bg-surface-container-high transition-all opacity-0 group-hover:opacity-100"
                   title="More options"
                 >
                   <MoreVertical size={14} />
                 </button>
-
-                {/* Dropdown */}
-                {menuOpen === entry.repo_id && (
-                  <div
-                    ref={dropdownRef}
-                    className="absolute right-0 top-full mt-0.5 z-[60] min-w-[140px] rounded-lg border border-white/10 bg-surface-container-high/95 backdrop-blur-xl shadow-[0_4px_20px_rgba(0,0,0,0.4)] py-1"
-                  >
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handleDeleteClick(entry.repo_id);
-                      }}
-                      className={`w-full flex items-center gap-sm px-sm py-1.5 text-xs font-mono transition-colors ${
-                        confirmId === entry.repo_id
-                          ? "text-error bg-error/10"
-                          : "text-error/70 hover:text-error hover:bg-error/5"
-                      }`}
-                    >
-                      <Trash2 size={13} />
-                      {confirmId === entry.repo_id ? "Confirm delete?" : "Delete"}
-                    </button>
-                  </div>
-                )}
               </li>
             ))}
           </ul>
         </div>
+      )}
+
+      {/* Portaled Delete Dropdown */}
+      {menuOpen && menuPos && typeof document !== "undefined" && createPortal(
+        <div
+          ref={dropdownRef}
+          style={{ position: "fixed", top: `${menuPos.top}px`, right: `${menuPos.right}px` }}
+          className="z-[9999] min-w-[140px] rounded-lg border border-white/10 bg-surface-container-high/95 backdrop-blur-xl shadow-[0_4px_20px_rgba(0,0,0,0.4)] py-1"
+        >
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              handleDeleteClick(menuOpen);
+            }}
+            className={`w-full flex items-center gap-sm px-sm py-1.5 text-xs font-mono transition-colors ${
+              confirmId === menuOpen
+                ? "text-error bg-error/10"
+                : "text-error/70 hover:text-error hover:bg-error/5"
+            }`}
+          >
+            <Trash2 size={13} />
+            {confirmId === menuOpen ? "Confirm delete?" : "Delete"}
+          </button>
+        </div>,
+        document.body
       )}
 
       {/* Main Nav */}
