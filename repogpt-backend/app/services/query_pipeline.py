@@ -45,10 +45,8 @@ def _assemble_context(matches: list[dict]) -> str:
     LLM can cite from. Each chunk is tagged with its file path + line
     range up front — this is what makes citation possible in Phase 10/11.
 
-    Stops adding chunks once settings.effective_max_context_chars is reached —
-    matches are already sorted by relevance (most relevant first), so
-    this keeps the highest-value chunks and drops the weakest ones
-    instead of sending everything and slowing down generation.
+    When multi-source metadata includes a source_title, prepends a Source
+    header so identical file paths across different sources stay distinct.
     """
     parts = []
     total_chars = 0
@@ -56,7 +54,9 @@ def _assemble_context(matches: list[dict]) -> str:
     for m in matches:
         meta = m["metadata"]
         label = f"[source: {meta['file_path']}:{meta['start_line']}-{meta['end_line']}]"
-        block = f"{label}\n{m['text']}"
+        source_title = meta.get("source_title")
+        header = f"Source: {source_title}\n{label}" if source_title else label
+        block = f"{header}\n{m['text']}"
         if total_chars + len(block) > budget and parts:
             break
         parts.append(block)
@@ -174,6 +174,112 @@ def _verify_citations(answer: str, matches: list[dict]) -> dict:
     return {"verified": True, "reason": "ok", "detail": None}
 
 
+def _extract_verified_citations(answer: str, matches: list[dict]) -> list[dict]:
+    """
+    Resolves every [source: path:start-end] tag in answer back to its
+    retrieved chunk (including source_id when available) and marks verified.
+    """
+    real_entries = [
+        (
+            _normalize_path(m["metadata"]["file_path"]),
+            int(m["metadata"]["start_line"]),
+            int(m["metadata"]["end_line"]),
+            m["metadata"],
+        )
+        for m in matches
+    ]
+
+    citations: list[dict] = []
+    for file_path, start, end in _CITATION_PATTERN.findall(answer):
+        c_path = _normalize_path(file_path)
+        c_start = int(start)
+        c_end = int(end)
+
+        matched_meta = next(
+            (
+                meta
+                for r_path, r_start, r_end, meta in real_entries
+                if r_path == c_path and r_start <= c_start and c_end <= r_end
+            ),
+            None,
+        )
+        if matched_meta is not None:
+            is_doc_src = matched_meta.get("source_type") == "document"
+            citations.append(
+                {
+                    "source_id": matched_meta.get("source_id"),
+                    "source_title": matched_meta.get("source_title"),
+                    "source_type": matched_meta.get("source_type"),
+                    "file_path": matched_meta["file_path"],
+                    "page": c_start if is_doc_src else None,
+                    "start_line": c_start,
+                    "end_line": c_end,
+                    "verified": True,
+                }
+            )
+        else:
+            citations.append(
+                {
+                    "source_id": None,
+                    "source_title": None,
+                    "source_type": None,
+                    "file_path": file_path.strip(),
+                    "page": None,
+                    "start_line": c_start,
+                    "end_line": c_end,
+                    "verified": False,
+                }
+            )
+    return citations
+
+
+def answer_from_matches(
+    matches: list[dict],
+    question: str,
+    *,
+    is_document: bool = False,
+    history: list[dict] | None = None,
+) -> dict:
+    """
+    Runs Phase 9 (context assembly) -> Phase 10 (llm.generate) ->
+    Phase 11 (citation verification) over pre-retrieved chunks.
+    Shared by both legacy /api/query and v1 notebook /chat.
+    """
+    if not matches:
+        empty_msg = (
+            "I couldn't find any relevant text for that question in this document."
+            if is_document
+            else "I couldn't find any relevant code for that question in this repo."
+        )
+        return {
+            "answer": empty_msg,
+            "sources": [],
+            "citations": [],
+            "verification": {"verified": True, "reason": "no_matches", "detail": None},
+        }
+
+    context = _assemble_context(matches)
+    answer = _call_llm(question, context, is_document=is_document, history=history)
+    verification = _verify_citations(answer, matches)
+    citations = _extract_verified_citations(answer, matches)
+
+    return {
+        "answer": answer,
+        "sources": [
+            {
+                "source_id": m["metadata"].get("source_id"),
+                "file_path": m["metadata"]["file_path"],
+                "start_line": m["metadata"]["start_line"],
+                "end_line": m["metadata"]["end_line"],
+                "similarity": round(m["similarity"], 3),
+            }
+            for m in matches
+        ],
+        "citations": citations,
+        "verification": verification,
+    }
+
+
 def answer_question(
     repo_id: str,
     question: str,
@@ -187,33 +293,14 @@ def answer_question(
     """
     is_document = repo_id.startswith("doc_")
     matches = search_chunks(repo_id, question, top_k=top_k)
-
-    if not matches:
-        empty_msg = (
-            "I couldn't find any relevant text for that question in this document."
-            if is_document
-            else "I couldn't find any relevant code for that question in this repo."
-        )
-        return {
-            "answer": empty_msg,
-            "sources": [],
-            "verification": {"verified": True, "reason": "no_matches", "detail": None},
-        }
-
-    context = _assemble_context(matches)
-    answer = _call_llm(question, context, is_document=is_document, history=history)
-    verification = _verify_citations(answer, matches)
-
+    result = answer_from_matches(
+        matches,
+        question,
+        is_document=is_document,
+        history=history,
+    )
     return {
-        "answer": answer,
-        "sources": [
-            {
-                "file_path": m["metadata"]["file_path"],
-                "start_line": m["metadata"]["start_line"],
-                "end_line": m["metadata"]["end_line"],
-                "similarity": round(m["similarity"], 3),
-            }
-            for m in matches
-        ],
-        "verification": verification,
+        "answer": result["answer"],
+        "sources": result["sources"],
+        "verification": result["verification"],
     }
