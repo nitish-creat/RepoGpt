@@ -81,6 +81,11 @@ export default function Footer() {
                   Web App
                 </Link>
               </li>
+              <li>
+                <Link href="/login" className="hover:text-white transition-colors">
+                  Sign in
+                </Link>
+              </li>
             </ul>
           </div>
 
