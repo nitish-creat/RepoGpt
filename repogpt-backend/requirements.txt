@@ -12,6 +12,11 @@ pypdf
 python-docx
 pydantic
 pydantic-settings
+sqlalchemy>=2
+alembic
+psycopg[binary]>=3.1
+pgvector>=0.3
+pyjwt[crypto]>=2.8
 
 # Dev/testing dependencies
 pytest
