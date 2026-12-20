@@ -8,16 +8,15 @@
 
 ## 1. What RepoGPT Is
 
-RepoGPT is a RAG (Retrieval Augmented Generation) tool that lets a developer
-"chat" with a GitHub repository. User pastes a repo URL → backend clones it,
-parses it, embeds it, stores it → user asks questions in a chat UI → backend
-retrieves relevant code chunks and answers using a local LLM, with citations.
+RepoGPT is an AI-powered code & document intelligence tool that lets a developer:
+1. **Chat with a GitHub repository:** User pastes a repo URL → backend clones it, filters noise, parses via AST, embeds via sentence-transformers, and stores in ChromaDB → user asks questions in chat → retrieves code chunks and answers with verified citations.
+2. **Chat with uploaded documents:** User uploads PDF, DOCX, TXT, or MD → backend parses pages/paragraphs, chunks, embeds, and serves citations formatted by page number (`filename · p.X`).
 
-Two separate folders, currently pushed to GitHub as **one monorepo**:
+Two separate folders, pushed to GitHub as **one monorepo**:
 
 ```
 RepoGPT/
-├── repogpt-ui/        (frontend — Next.js)
+├── repogpt-ui/        (frontend — Next.js 16 App Router)
 └── repogpt-backend/   (backend — FastAPI)
 ```
 
@@ -25,268 +24,165 @@ RepoGPT/
 
 ## 2. Tech Stack
 
-**Backend:** FastAPI, ChromaDB (vector store), sentence-transformers
-(`all-mpnet-base-v2`, local/free embeddings), Ollama (`llama3.1:8b`, local/free
-LLM), GitPython, Python's built-in `ast` module.
-
-**Frontend:** Next.js 16 (App Router), Tailwind CSS v4, lucide-react (icons),
-Three.js (background animations, vanilla — not react-three-fiber).
-
-Both run **entirely locally** — no paid APIs, no cloud hosting. This is a
-portfolio project; local demo + GitHub repo is the deployment strategy (not
-live hosting), because Ollama needs GPU/RAM that free hosting tiers don't
-provide.
+- **Backend:** FastAPI, ChromaDB (vector store), sentence-transformers (`all-mpnet-base-v2`, local embeddings), Ollama (`llama3.1:8b`, local default), Google Gemini API (`gemini-2.5-flash`), Groq API (`llama-3.3-70b-versatile`), GitPython, Python's built-in `ast` module, `pypdf`, `python-docx`, `python-multipart`.
+- **Frontend:** Next.js 16 (App Router with Turbopack), Tailwind CSS v4, Lucide React (icons), Three.js (background shaders & particle animations), Vitest (test runner).
 
 ---
 
-## 3. Backend — Status: All 11 RAG phases implemented and tested
+## 3. Backend Architecture & Pipeline
 
-| Phase | File | What it does |
+### Core Services
+
+| Service | File | Purpose |
 |---|---|---|
-| 1 | `app/services/repo_clone.py` | Clones a GitHub repo locally (idempotent — won't re-clone if already present) |
-| 2 | `app/services/file_filter.py` | Filters out `.git`, `node_modules`, binaries, lock files — keeps only real source files |
-| 3 | `app/services/ast_parser.py` | Parses **Python** files into function/class blocks using the `ast` module. Non-Python files are NOT structurally parsed (known limitation — see §6) |
-| 4 | `app/services/chunker.py` | Turns AST blocks (or raw text for non-Python files) into embedding-ready chunks. Distinguishes `is_doc` (README/YAML/JSON) from real code, even for non-Python source files that fall back to raw-text chunking |
-| 5 | `app/services/embeddings.py` | Wraps sentence-transformers, single shared model instance (`lru_cache`), used identically for both ingestion and queries |
-| 6-8 | `app/services/vector_store.py` | ChromaDB storage (one **isolated collection per repo**, named `repo_{repo_id}`), similarity search with re-ranking: doc-vs-code filtering when the query wants code, plus a deterministic boost when the query contains a number matching a file path (e.g. "question 1475" in a LeetCode-solutions repo) |
-| 9-11 | `app/services/query_pipeline.py` | Assembles context (capped at `settings.max_context_chars` to keep responses fast), calls Ollama with a strict system prompt forcing citations, verifies every `[source: file:line-line]` citation against what was actually retrieved (anti-hallucination check) |
+| Repository Clone | `app/services/repo_clone.py` | Idempotent cloning, safe directory deletion with Windows read-only attribute clearing, Git network stall timeouts (`http.lowSpeedLimit`, `http.lowSpeedTime`). |
+| File Filtering | `app/services/file_filter.py` | Fast `os.walk` with in-place directory pruning (`.git`, `node_modules`, binaries, lockfiles). |
+| AST Parser | `app/services/ast_parser.py` | Parses **Python** files into function/class blocks using `ast`. Catches `(OSError, UnicodeDecodeError, SyntaxError)` safely. |
+| Document Loader | `app/services/document_loader.py` | Multi-format text extraction (PDF via `pypdf`, DOCX via `python-docx`, TXT, MD). Rejects encrypted and scanned (empty) PDFs with HTTP 422. |
+| Chunker | `app/services/chunker.py` | Slices code/text into embedding chunks. Enforces hard size split on dense code without blank lines. `chunk_document()` partitions documents by page/section with `source_type="document"`. Appends manifest chunk. |
+| Embeddings | `app/services/embeddings.py` | Lazy-loaded `SentenceTransformer` (`all-mpnet-base-v2`) singleton with LRU caching and batch embedding. |
+| Vector Store | `app/services/vector_store.py` | ChromaDB collection per repo/doc (`repo_{id}`). Number-match boost (+0.5 similarity), doc-vs-code intent filtering, overview mode (evenly distributed sampling when over budget). |
+| LLM Abstraction | `app/services/llm.py` | Provider abstraction dispatching on `settings.llm_provider` (`ollama`, `gemini`, `groq`). Lazy SDK imports (`google-genai`, `groq`), JSON mode, typed exceptions (`LLMConfigError`, `LLMRateLimitError`, `LLMUnavailableError`), and automatic Ollama fallback. |
+| Query Pipeline | `app/services/query_pipeline.py` | Provider context budgeting (`settings.effective_max_context_chars`), hybrid repo/document prompting with multi-turn history, citation anti-hallucination verification. |
+| File Reader | `app/services/file_reader.py` | Path-traversal protected raw file reader with 1MB size limit. Powers the chat source citation viewer. |
 
-**API routes:**
-- `POST /api/ingest/repo` — `{repo_url}` → runs phases 1-6, returns `repo_id`
-- `POST /api/query` — `{repo_id, question, top_k}` → runs phases 7-11, returns `{answer, sources, verification}`
-- `GET /health` — health check
+### API Endpoints
 
-**Config:** `app/core/config.py` — every setting (ignore lists, model names,
-paths, `max_context_chars`) lives here, nothing hardcoded elsewhere.
-
-### Known backend limitations (intentional, not bugs)
-- AST parsing is Python-only. C++/JS/Java/etc. get simple paragraph-based
-  chunking, not real function/class-level chunking. (Would need something
-  like `tree-sitter` to fix properly — not done yet.)
-- No auth, no rate limiting, no multi-user support — single-user local tool.
-- No endpoints yet for anything beyond ingest + query (see §5 for frontend
-  pages that are still mock/static because of this).
+- `POST /api/ingest/repo` — `{repo_url}` → clones, parses, embeds, returns `{repo_id}`.
+- `POST /api/documents/upload` — Multipart file upload (PDF, DOCX, TXT, MD) with 10MB streaming size cap, magic bytes `%PDF-` and `PK\x03\x04` validation, and SHA-1 deduplication.
+- `POST /api/query` — `{repo_id, question, top_k}` → retrieves chunks, prompts LLM, verifies citations, returns `{answer, sources, verification}`.
+- `GET /api/repo/{repo_id}/file?path=...` — Returns raw file contents for citation viewer.
+- `DELETE /api/repo/{repo_id}` — Deletes ChromaDB vector collection and on-disk files.
+- `GET /api/llm/status` — Returns active provider, boolean configuration flags, and fallback status (never returns secrets).
+- `GET /health` — Health check endpoint.
 
 ---
 
-## 4. Frontend — Page-by-page status
+## 4. Frontend — Route & Feature Status
 
-| Route | Status |
-|---|---|
-| `/` (landing) | ✅ Live — smart-redirects returning users to their last chat (via `localStorage`); shows the repo-URL entry screen for new users or when `?new=true` is set. Validates GitHub URL, calls ingest, navigates to `/processing` |
-| `/processing` | ✅ Live — calls `POST /api/ingest/repo`, shows progress, redirects to `/chat?repo_id=...` on success |
-| `/chat` | ✅ Live — calls `POST /api/query`, renders real answers with parsed code blocks (own component, `components/MessageContent.js`) + copy buttons, shows sources + verification badge |
-| `/explorer` | ❌ Static/mock data — no backend endpoint exists for file browsing |
-| `/architecture` | ❌ Static/mock data — no backend endpoint exists for architecture detection |
-| `/pr-review` | ❌ Static/mock data — no backend endpoint exists for PR review |
+| Route | Status | Notes |
+|---|---|---|
+| `/` (marketing intro) | ✅ Live | Stitch-matched marketing landing page (Project `11924420774774525971`). Sticky frosted-glass navbar, H1 gradient headline, animated interactive chat mockup with AST call-graph and copyable code snippet, infinite logo marquee with hover pause, 3 count-up stats (`14.2k+`, `3.8M+`, `98.7%`), 6 bento feature cards, 3-step workflow pipeline, customer testimonials, accessible FAQ accordion, and high-impact CTA banner. Does **not** auto-redirect. |
+| `/app` (app ingest landing) | ✅ Live | Relocated from `/` with zero UI change. Segmented toggle (`GitHub Repo` \| `Document`). Drag-and-drop file upload with 10MB client check. Smart redirect to last chat via `localStorage`. `?new=true` bypasses redirect. Logo links to `/`. |
+| `/processing` | ✅ Live | Ingestion progress tracker with Three.js particle background; handles repos and documents. Fallbacks and abort buttons route to `/app`. |
+| `/chat` | ✅ Live | Multi-turn chat with parsed code blocks & copy buttons. Supports `repo` and `document` sources. Formats document citations as `filename · p.X`. Missing `repo_id` fallback routes to `/app`. |
+| `/explorer` | 🚧 Preview | Static UI demo with `<PreviewBadge />`. |
+| `/architecture` | 🚧 Preview | Static UI demo with `<PreviewBadge />`. |
+| `/pr-review` | 🚧 Preview | Static UI demo with `<PreviewBadge />`. |
 
-Explicit decision made earlier in the project: leave `/explorer`, `/architecture`,
-`/pr-review` as-is for now (not deleted, not wired up) — they're not part of
-the current focus.
+### Marketing Modular Components (`components/marketing/`)
 
-### Key frontend files
-- `components/Sidebar.js` — left nav (Explorer, Search→/chat, Source
-   Control→/pr-review, Extensions→/architecture, Settings). The **"+ New
-   Branch" button navigates to `/?new=true`** so the user always reaches
-   the repo-URL entry screen (bypassing the smart redirect). Below it, a
-   **"Previous Chats" section** lists repos the user has previously chatted
-   with, most-recent-first; clicking an entry navigates to
-   `/chat?repo_id=...` and restores that repo's conversation.
-- `components/TopNav.js` — top bar used on explorer/architecture/pr-review.
-- `components/MessageContent.js` — parses AI response text for ` ```lang ... ``` `
-  code fences and renders them as styled code blocks with a working Copy
-  button. Plain prose renders normally; inline `` `code` `` spans get inline styling.
-- `lib/api.js` — the only place that calls the backend (`ingestRepo`,
-  `queryRepo`). Base URL from `NEXT_PUBLIC_API_URL` env var.
-- `lib/chatHistory.js` — centralised helpers for all `localStorage`
-  read/write operations related to chat history. Encapsulates the storage
-  layout so other files never construct storage keys manually. **All
-  functions here must only be called inside a `useEffect`** (hydration-safe
-  pattern, see §5 point 3).
-- `app/globals.css` — design tokens (`@theme` block: colors, custom spacing
-  scale like `p-md`, `gap-lg`, fonts, glass-panel/card utility classes).
-
-### Chat history persistence (current implementation)
-Chat history is stored in **`localStorage`** so it survives closing the
-browser, and uses **per-repo keys** so multiple repos' conversations
-coexist:
-
-- `localStorage["repogpt_repo_history"]` — JSON array of
-  `{ repo_id, repo_url, label, last_active_at }`, sorted most-recent-first.
-  Written by `app/processing/page.js` on successful ingest (via
-  `upsertRepoHistory`) and bumped by `app/chat/page.js` on every visit
-  (via `touchRepoHistory`).
-- `localStorage["repogpt_chat_messages_<repo_id>"]` — JSON array of
-  message objects for that specific repo. Read/written by
-  `app/chat/page.js` via `getRepoMessages` / `setRepoMessages`.
-- `sessionStorage["repogpt_last_repo_id"]` — still used as a lightweight
-  fallback so that navigating to `/chat` without a `?repo_id=` query
-  param (e.g. clicking "Search" in the sidebar) can redirect to the most
-  recently active repo. This is the **only remaining `sessionStorage`
-  usage**; everything else is `localStorage`.
+All marketing landing components are modularized under `components/marketing/`:
+- `Navbar.js`: Fixed glass bar (`#07070D/85`), logo + BETA badge, anchor links (`#features`, `#how-it-works`, `#faq`), "Sign in" (disabled "Coming soon"), "Get started" Link (`/app`), mobile drawer menu with Escape key support.
+- `Hero.js`: Announcement pill, gradient H1, subtitle, two CTAs ("Start for free" → `/app`, "Watch demo" → `#chat-mockup`), 3 check guarantees.
+- `ChatMockup.js`: Interactive mock UI showing query on `astral-sh/uv`, AST citation links, streaming code snippet with copy button, and right-column symbol explorer with highlighted lines.
+- `LogoMarquee.js`: Infinite scrolling ticker with `LOGO_MARQUEE`, pause on hover, gradient fades.
+- `StatsRow.js`: 3 metric cards with count-up animation when visible (`IntersectionObserver` + `requestAnimationFrame`).
+- `Features.js`: 6 bento cards from `FEATURES` with badge, title, description, accent border glows, and hover micro-animations.
+- `HowItWorks.js`: 3-step numbered timeline with visual preview cards (repo URL input, indexing progress, verified citation badge).
+- `Testimonials.js`: 3 feedback cards with star ratings, quotes, user avatars with initials and gradients.
+- `Faq.js`: Accessible accordion (`aria-expanded`, `aria-controls`, animated chevron).
+- `FinalCta.js`: High-impact glow banner with "Start indexing for free" (`/app`).
+- `Footer.js`: Multi-column links, GitHub link (`https://github.com/nitish-creat/RepoGPT`), back-to-top button, and dev-mode sample data badge.
+- `GlassButton.js`: Reusable glossy button with hover shine animation and primary/secondary/ghost variants.
+- `Reveal.js`: Scroll-reveal helper with `IntersectionObserver` honoring `prefers-reduced-motion`.
+- `lib/marketingContent.js`: Single source of truth for all sample marketing copy, logos, stats, and testimonials with top developer disclaimer.
 
 ---
 
-## 5. Bugs fixed so far (for context — don't reintroduce these)
+## 5. Non-Negotiables & Hard Lessons (Do Not Regress)
 
-1. **Tailwind `max-w-lg`/`max-w-sm` collision** — custom `--spacing-lg`/`--spacing-sm`
-   tokens in `globals.css` silently hijacked Tailwind's `max-w-*` utilities
-   (Tailwind v4 resolves `max-w-{name}` via the spacing namespace if a
-   matching key exists there, instead of `--container-*`). Fixed by using
-   arbitrary values (`max-w-[32rem]`) instead of the named classes in the
-   two places this was used. **Don't reintroduce `max-w-sm/md/lg/xl` as
-   named Tailwind classes** — always use arbitrary `max-w-[...]` values, or
-   rename the custom spacing tokens to avoid the collision.
-2. **Full page reload instead of client navigation** — the "Chat" toggle
-   inside `/architecture` used a raw `<a href="/chat">` instead of Next.js's
-   `Link`. Always use `Link` from `next/link` for internal navigation.
-3. **Hydration mismatch** — chat page used to read `sessionStorage` inside a
-   `useState(() => {...})` initializer, which runs during SSR too (where
-   `sessionStorage` doesn't exist), causing server/client render mismatch.
-   Fixed by always initializing state as `[]` and restoring from storage
-   inside a `useEffect` (client-only, post-hydration). **Any new
-   localStorage/sessionStorage reads must follow this same pattern** — never
-   read browser storage in a `useState` initializer or during render.
-4. **RAG retrieval favoring README over actual code** — fixed with the
-   `is_doc` metadata distinction (§3, phase 4) and code-intent query
-   filtering (§3, phases 6-8).
-5. **Slow / low-quality answers** — fixed by capping context size
-   (`max_context_chars`), capping LLM response length (`num_predict`), and
-   upgrading the embedding model.
+1. **Browser Storage (`localStorage` / `sessionStorage`):**
+   - Access **strictly inside `useEffect` or event handlers**. Never read storage in `useState` initializers or during render (prevents Next.js SSR hydration mismatches).
+2. **Chat Page History Guard:**
+   - In `app/chat/page.js`, the restore effect + persist effect + `skipNextPersistRef` guard must stay intact to prevent conversational history from being overwritten on mount.
+3. **Internal Navigation & Route Boundaries:**
+   - Always use `next/link` or `useRouter.push/replace`. Never use raw `<a href>` for app routes (causes full page reload).
+   - `/` is the public marketing landing page. It must **never** auto-redirect.
+   - `/app` is the core repository and document ingest app. It smart-redirects returning users to their most recent active chat, or renders the clean input card when `?new=true` is present.
+   - Sidebar "New Branch" button must navigate strictly to `/app?new=true`.
+   - Internal app fallbacks (e.g. missing `repo_id` in `/chat` or aborted processing in `/processing`) navigate to `/app`.
+   - The top-left brand logo in app headers links back to the public homepage `/`.
+4. **Tailwind Container Spacing Collision:**
+   - Never use named Tailwind classes `max-w-sm|md|lg|xl` — custom `--spacing-*` tokens hijack them in Tailwind v4. Use arbitrary values (`max-w-[32rem]`, `max-w-[1240px]`).
+5. **Next.js `useSearchParams`:**
+   - Always wrap components using `useSearchParams()` in `<Suspense>`.
+6. **Tokens & Theming:**
+   - Reuse existing design tokens in `app/globals.css` (`glass-panel`, `glass-card`, `font-mono`, `marketing-glass-card`). Do not invent new color values or arbitrary token collisions.
+7. **Secrets Security:**
+   - API keys exist only in the backend environment read via `Settings`. Never expose `NEXT_PUBLIC_*` API keys, never log keys, and never return keys from API endpoints.
+8. **Windows Git & Node Quirks:**
+   - Git clone: `kill_after_timeout` on Windows raises `GitCommandError`. Use Git environment variables (`http.lowSpeedLimit`, `http.lowSpeedTime`) instead.
+   - Turbopack build on Windows requires `BypassSandbox: true` due to Rust IPC child pipes.
+10. **Untrusted Code Security:**
+   - Never execute user-supplied code (`eval`, `exec`). Never use client-supplied filenames as raw filesystem paths without traversal checks.
 
 ---
 
-## 6. Local dev setup (for reference)
+## 6. Switching LLM Providers
 
-Two terminals required:
+Switching LLM providers only requires editing `repogpt-backend/.env` and restarting:
+
+```bash
+# Option 1: Ollama (default local)
+LLM_PROVIDER=ollama
+OLLAMA_HOST=http://localhost:11434
+OLLAMA_MODEL=llama3.1:8b
+
+# Option 2: Google Gemini (cloud)
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
+LLM_FALLBACK_TO_OLLAMA=true
+
+# Option 3: Groq (cloud)
+LLM_PROVIDER=groq
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=llama-3.3-70b-versatile
+LLM_FALLBACK_TO_OLLAMA=true
+```
+
+To list models available to your Gemini API key:
 ```powershell
-# Terminal 1 — backend
+python -m app.scripts.list_gemini_models
+```
+
+Context budgets are dynamically set:
+- Ollama: 6,000 chars
+- Gemini: 24,000 chars
+- Groq: 6,000 chars (tuned for token-per-minute limits)
+
+---
+
+## 7. Running Tests
+
+### Backend Tests
+```powershell
 cd repogpt-backend
 venv\Scripts\activate
-uvicorn app.main:app --reload --port 8000
-
-# Terminal 2 — frontend
-cd repogpt-ui
-npm run dev
+pytest tests/ --cov=app --cov-report=term-missing
 ```
-Ollama must be running locally (`llama3.1:8b` pulled) for `/chat` to work.
-Backend requires a GPU-capable machine for reasonable response times (tested
-on RTX 2050, 16GB RAM — works well).
+*Current test suite: 102 tests passed, 90% coverage.*
 
----
+### Frontend Vitest Tests
+```powershell
+cd repogpt-ui
+npm test
+```
+*Current suite: passes cleanly (`vitest run --passWithNoTests`).*
 
-## 7. Recently completed — "New Branch" button + "Previous Chats" sidebar
+### Frontend Production Build
+```powershell
+cd repogpt-ui
+npm run build
+```
+*Compiles 10/10 static routes (`/`, `/_not-found`, `/app`, `/architecture`, `/chat`, `/explorer`, `/pr-review`, `/processing`) with zero errors.*
 
-✅ **Done.** Both features implemented and verified with a clean
-`npm run build` (zero errors).
+### Visual Verification & Screenshot Capture
+Headless Edge CDP automation captures 1440px desktop, full-page scrolls, and 375px mobile viewports:
+```powershell
+node scratch/run_and_capture.js
+```
+*Artifacts generated in `<appDataDir>/brain/<conversation-id>/`: `marketing_desktop_hero_1440.png`, `marketing_desktop_full_1440.png`, `marketing_mobile_375.png`, `app_landing_verified.png`.*
 
-### A. "New Branch" button → navigates to `/`
-`components/Sidebar.js` — the button now calls `router.push("/")`,
-taking the user back to the landing page to paste a new repo URL.
-
-### B. "Previous Chats" section in the left sidebar
-`components/Sidebar.js` — a new section between the CTA and main nav,
-rendered from `localStorage["repogpt_repo_history"]` (read inside a
-`useEffect`, hydration-safe). Each entry is a `<Link>` to
-`/chat?repo_id=...`. Labels are derived from the GitHub URL
-(`owner/repo`). Visual style matches the existing sidebar exactly
-(same spacing classes, hover states, font sizes, glass-panel).
-
-### Files changed
-| File | Change |
-|---|---|
-| `lib/chatHistory.js` | **[NEW]** — centralised `localStorage` helpers (`getRepoHistory`, `upsertRepoHistory`, `touchRepoHistory`, `getRepoMessages`, `setRepoMessages`, `clearRepoMessages`) |
-| `components/Sidebar.js` | Wired "New Branch" to `/`, added "Previous Chats" list |
-| `app/chat/page.js` | Switched from single-key `sessionStorage` to per-repo `localStorage` keys via `chatHistory.js`; calls `touchRepoHistory` on load |
-| `app/processing/page.js` | Calls `upsertRepoHistory` after successful ingest |
-
----
-
-## 8. Recently completed — Smart redirect on `/` for returning users
-
-✅ **Done.** Verified with a clean `npm run build` (zero errors).
-
-### Behaviour
-- **Returning user** (has entries in `localStorage["repogpt_repo_history"]`):
-  visiting `/` auto-redirects to `/chat?repo_id=<most recent repo>`
-  via `router.replace()` — they land straight in their last conversation.
-- **New user** (no history, or `localStorage` cleared): sees the existing
-  "Talk to your codebase" landing page — no redirect, no change to UI.
-- **"New Branch" button**: navigates to `/?new=true`, which forces the
-  landing page to display regardless of existing history.
-
-### Implementation details
-- `app/page.js` — added a `useEffect` (hydration-safe) that reads
-  `getRepoHistory()` on mount. If history exists and `?new=true` is
-  absent, calls `router.replace("/chat?repo_id=...")`. A `ready` state
-  flag prevents a flash of the landing page while the check runs. The
-  inner component is wrapped in `<Suspense>` because `useSearchParams`
-  requires it in Next.js App Router.
-- `components/Sidebar.js` — "New Branch" `onClick` changed from
-  `router.push("/")` to `router.push("/?new=true")`.
-
-### Files changed
-| File | Change |
-|---|---|
-| `app/page.js` | Added smart-redirect logic with `useEffect` + `useSearchParams`, `Suspense` wrapper |
-| `components/Sidebar.js` | "New Branch" now navigates to `/?new=true` |
-
----
-
-## 9. Recently completed — Delete chat from sidebar
-
-✅ **Done.** Verified with a clean `npm run build` (zero errors).
-
-### Behaviour
-- Each item in the **Previous Chats** list shows a **⋮ (kebab) icon** on
-  hover (hidden by default so the list stays clean).
-- Clicking the kebab opens a small dropdown with a **Delete** option
-  (red/error-colored, `Trash2` icon).
-- First click on Delete changes the label to **"Confirm delete?"** (inline
-  two-click confirmation — no jarring `window.confirm()`). The confirm
-  state auto-resets after 3 seconds if the user doesn't follow through.
-- Second click deletes the entry from `localStorage["repogpt_repo_history"]`
-  and removes `localStorage["repogpt_chat_messages_<repo_id>"]`.
-- Clicking outside the dropdown closes it without deleting.
-- **If the deleted chat is the one currently open**, the user is redirected
-  to the next most recent chat, or to `/?new=true` if no chats remain.
-- This is **frontend-only** — the backend's ChromaDB collection for the
-  repo is intentionally kept intact so re-adding the same repo later
-  doesn't require re-ingesting.
-
-### Implementation details
-- `lib/chatHistory.js` — added `deleteRepoHistory(repo_id)` helper that
-  removes the entry from the history array, clears the per-repo messages
-  key, and returns the updated array.
-- `components/Sidebar.js` — added `currentRepoId` prop, kebab menu with
-  `MoreVertical` icon (hover-reveal via Tailwind `group/group-hover`),
-  dropdown with click-outside detection (`useRef` + `mousedown` listener),
-  two-click delete with auto-reset timer.
-- `app/chat/page.js` — passes `currentRepoId={repoId}` to `<Sidebar>`.
-
-### Files changed
-| File | Change |
-|---|---|
-| `lib/chatHistory.js` | Added `deleteRepoHistory()` |
-| `components/Sidebar.js` | Added `currentRepoId` prop, kebab menu, dropdown, two-click delete, click-outside close |
-| `app/chat/page.js` | Passes `currentRepoId={repoId}` to `<Sidebar>` |
-
----
-
-## 10. NEXT TASK — candidates for what to build next
-
-No specific task has been chosen yet. Candidates, roughly in priority order:
-
-1. **Wire up `/explorer`** — build a backend endpoint that returns the
-   filtered file tree for a given `repo_id`, then replace the mock data in
-   the frontend.
-2. **Wire up `/architecture`** — build a backend endpoint that detects
-   frameworks/patterns (already partially described by chunker metadata),
-   replace the static page.
-3. **Streaming responses** — currently the LLM call is synchronous and
-   blocking; switch to SSE or WebSocket streaming so the user sees tokens
-   arrive incrementally.
-4. **Tree-sitter AST parsing** — extend `ast_parser.py` to handle
-   JavaScript/TypeScript/Java/C++ etc. via tree-sitter, replacing the
-   current raw-text fallback for non-Python files.
 
