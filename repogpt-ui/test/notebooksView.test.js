@@ -68,7 +68,7 @@ describe("NotebooksView", () => {
 
     expect(html).toContain("Create your first notebook");
     expect(html).toContain("0 / 10 notebooks");
-    expect(html).toContain("Legacy repo chat (temporary)");
+    expect(html).not.toContain("Legacy repo chat");
   });
 
   it("renders notebook cards when mocked fetch returns notebooks", async () => {

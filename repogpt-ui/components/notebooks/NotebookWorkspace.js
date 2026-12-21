@@ -7,14 +7,10 @@ import {
   ArrowLeft,
   Check,
   Edit3,
-  FileText,
-  FolderGit2,
   Loader2,
-  MessageSquare,
   Network,
   Plus,
   RefreshCw,
-  Send,
   Sparkles,
   StickyNote,
   Trash2,
@@ -22,18 +18,26 @@ import {
   X,
 } from "lucide-react";
 import UserMenu from "@/components/UserMenu";
+import CitationDrawer from "@/components/notebooks/CitationDrawer";
+import ChatPane from "@/components/notebooks/ChatPane";
+import SourcesPane from "@/components/notebooks/SourcesPane";
 import {
   ApiError,
+  chatNotebook,
   createNote,
   deleteNote,
   deleteSource,
   getNotebook,
+  ingestDocumentSource,
+  ingestRepoSource,
   listMessages,
   listNotes,
   listSources,
   updateNotebook,
   updateSource,
 } from "@/lib/api";
+import { formatChatError } from "@/lib/sourceValidation";
+import { useSourcePolling } from "@/lib/useSourcePolling";
 
 const COMING_SOON_CARDS = [
   {
@@ -68,7 +72,7 @@ export default function NotebookWorkspace({ notebookId }) {
   const [titleError, setTitleError] = useState("");
 
   // Mobile/tablet pane tab (< 1024px)
-  const [activeTab, setActiveTab] = useState("studio"); // "sources" | "chat" | "studio"
+  const [activeTab, setActiveTab] = useState("chat"); // "sources" | "chat" | "studio"
 
   // Sources
   const [sources, setSources] = useState([]);
@@ -76,12 +80,18 @@ export default function NotebookWorkspace({ notebookId }) {
   const [sourcesError, setSourcesError] = useState("");
   const [sourceActionError, setSourceActionError] = useState("");
 
-  // Messages
+  // Chat messages
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [messagesError, setMessagesError] = useState("");
+  const [sendingChat, setSendingChat] = useState(false);
+  const [chatError, setChatError] = useState(null);
+  const [lastQuestion, setLastQuestion] = useState("");
 
-  // Notes (fully working with optimistic updates)
+  // Citation viewer drawer
+  const [activeCitation, setActiveCitation] = useState(null);
+
+  // Notes (working optimistic CRUD)
   const [notes, setNotes] = useState([]);
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState("");
@@ -90,17 +100,14 @@ export default function NotebookWorkspace({ notebookId }) {
   const [addingNote, setAddingNote] = useState(false);
 
   const loadNotebook = useCallback(async () => {
-    setNotebookLoading(true);
-    setNotebookError("");
     try {
       const data = await getNotebook(notebookId);
       setNotebook(data);
       setTitleDraft(data?.title || "");
+      setNotebookError("");
     } catch (err) {
       setNotebookError(
-        err instanceof ApiError
-          ? err.message
-          : "Could not load this notebook."
+        err instanceof ApiError ? err.message : "Could not load this notebook."
       );
     } finally {
       setNotebookLoading(false);
@@ -108,11 +115,10 @@ export default function NotebookWorkspace({ notebookId }) {
   }, [notebookId]);
 
   const loadSources = useCallback(async () => {
-    setSourcesLoading(true);
-    setSourcesError("");
     try {
       const data = await listSources(notebookId);
       setSources(Array.isArray(data) ? data : []);
+      setSourcesError("");
     } catch (err) {
       setSourcesError(
         err instanceof ApiError ? err.message : "Failed to load sources."
@@ -123,11 +129,10 @@ export default function NotebookWorkspace({ notebookId }) {
   }, [notebookId]);
 
   const loadMessages = useCallback(async () => {
-    setMessagesLoading(true);
-    setMessagesError("");
     try {
       const data = await listMessages(notebookId);
       setMessages(Array.isArray(data) ? data : []);
+      setMessagesError("");
     } catch (err) {
       setMessagesError(
         err instanceof ApiError ? err.message : "Failed to load messages."
@@ -138,11 +143,10 @@ export default function NotebookWorkspace({ notebookId }) {
   }, [notebookId]);
 
   const loadNotes = useCallback(async () => {
-    setNotesLoading(true);
-    setNotesError("");
     try {
       const data = await listNotes(notebookId);
       setNotes(Array.isArray(data) ? data : []);
+      setNotesError("");
     } catch (err) {
       setNotesError(
         err instanceof ApiError ? err.message : "Failed to load notes."
@@ -154,11 +158,40 @@ export default function NotebookWorkspace({ notebookId }) {
 
   useEffect(() => {
     if (!notebookId) return;
-    loadNotebook();
-    loadSources();
-    loadMessages();
-    loadNotes();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      loadNotebook();
+      loadSources();
+      loadMessages();
+      loadNotes();
+    });
+    return () => {
+      active = false;
+    };
   }, [notebookId, loadNotebook, loadSources, loadMessages, loadNotes]);
+
+  const handlePolledStatus = useCallback((sourceId, statusData) => {
+    setSources((prev) =>
+      prev.map((s) =>
+        s.id === sourceId
+          ? {
+              ...s,
+              status: statusData.status,
+              progress: statusData.progress,
+              error: statusData.error,
+              stats: statusData.stats || s.stats,
+            }
+          : s
+      )
+    );
+  }, []);
+
+  useSourcePolling({
+    sources,
+    onStatusUpdate: handlePolledStatus,
+    onSourceReady: loadSources,
+  });
 
   async function handleSaveTitle(e) {
     e?.preventDefault();
@@ -183,6 +216,16 @@ export default function NotebookWorkspace({ notebookId }) {
     } finally {
       setSavingTitle(false);
     }
+  }
+
+  async function handleAddRepoSource(normalizedUrl) {
+    await ingestRepoSource(notebookId, normalizedUrl);
+    await loadSources();
+  }
+
+  async function handleAddDocumentSource(file) {
+    await ingestDocumentSource(notebookId, file);
+    await loadSources();
   }
 
   async function handleToggleSource(source) {
@@ -212,6 +255,9 @@ export default function NotebookWorkspace({ notebookId }) {
     setSourceActionError("");
     const previous = sources;
     setSources((prev) => prev.filter((s) => s.id !== source.id));
+    if (activeCitation?.source_id === source.id) {
+      setActiveCitation(null);
+    }
     try {
       await deleteSource(source.id);
     } catch (err) {
@@ -219,6 +265,53 @@ export default function NotebookWorkspace({ notebookId }) {
       setSourceActionError(
         err instanceof ApiError ? err.message : "Could not remove source."
       );
+    }
+  }
+
+  async function handleSendChatMessage(questionText) {
+    setChatError(null);
+    setLastQuestion(questionText);
+
+    const tempUserId = `temp-user-${Date.now()}`;
+    const optimisticUserMsg = {
+      id: tempUserId,
+      role: "user",
+      content: questionText,
+      citations: [],
+      _optimistic: true,
+    };
+
+    const historyTurns = messages
+      .filter((m) => !m._optimistic)
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, optimisticUserMsg]);
+    setSendingChat(true);
+
+    try {
+      const res = await chatNotebook(notebookId, {
+        question: questionText,
+        history: historyTurns,
+      });
+      const assistantMsg = {
+        id: res.message_id || `assistant-${Date.now()}`,
+        role: "assistant",
+        content: res.answer,
+        citations: res.citations || [],
+        verification: res.verification,
+      };
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === tempUserId ? { ...m, _optimistic: false } : m
+        ),
+        assistantMsg,
+      ]);
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempUserId));
+      setChatError(formatChatError(err));
+    } finally {
+      setSendingChat(false);
     }
   }
 
@@ -305,7 +398,10 @@ export default function NotebookWorkspace({ notebookId }) {
               </Link>
               <button
                 type="button"
-                onClick={loadNotebook}
+                onClick={() => {
+                  setNotebookLoading(true);
+                  loadNotebook();
+                }}
                 className="btn-primary-gradient px-4 py-2.5 rounded-xl text-sm font-medium text-white inline-flex items-center gap-2 cursor-pointer"
               >
                 <RefreshCw size={15} aria-hidden="true" />
@@ -317,6 +413,12 @@ export default function NotebookWorkspace({ notebookId }) {
       </div>
     );
   }
+
+  const readySourcesCount = sources.filter(
+    (s) => s.enabled && s.status === "ready"
+  ).length;
+  const hasActiveSources = readySourcesCount > 0;
+  const multiSourceEnabled = readySourcesCount > 1;
 
   return (
     <div className="min-h-screen lg:h-screen bg-[#07070D] text-[#dfe2f3] flex flex-col overflow-x-hidden lg:overflow-hidden">
@@ -454,215 +556,43 @@ export default function NotebookWorkspace({ notebookId }) {
 
       {/* 3-Pane Workspace */}
       <main className="flex-1 min-h-0 max-w-[1600px] w-full mx-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* PANE 1: Sources */}
-        <section
-          aria-label="Sources"
-          className={`${
-            activeTab === "sources" ? "flex" : "hidden"
-          } lg:flex lg:col-span-3 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
-        >
-          <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2">
-              <FolderGit2 size={17} className="text-secondary" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-white">Sources</h2>
-            </div>
-            <span className="text-xs font-mono text-[#958ea0]">
-              {sources.length}
-            </span>
-          </div>
+        <SourcesPane
+          sources={sources}
+          loading={sourcesLoading}
+          error={sourcesError}
+          actionError={sourceActionError}
+          onRetryLoad={() => {
+            setSourcesLoading(true);
+            loadSources();
+          }}
+          onAddRepo={handleAddRepoSource}
+          onAddDocument={handleAddDocumentSource}
+          onToggleSource={handleToggleSource}
+          onDeleteSource={handleDeleteSource}
+          isVisibleOnMobile={activeTab === "sources"}
+        />
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {sourceActionError && (
-              <div
-                role="alert"
-                className="rounded-xl border border-error/30 bg-error-container/20 px-3 py-2.5 text-sm text-error"
-              >
-                {sourceActionError}
-              </div>
-            )}
-
-            {sourcesLoading && (
-              <div className="space-y-3 animate-pulse">
-                {[0, 1].map((i) => (
-                  <div
-                    key={i}
-                    className="h-16 rounded-xl bg-white/[0.04] border border-white/5"
-                  />
-                ))}
-              </div>
-            )}
-
-            {!sourcesLoading && sourcesError && (
-              <div className="rounded-xl border border-error/30 bg-error-container/15 p-4 text-sm text-error space-y-3">
-                <p>{sourcesError}</p>
-                <button
-                  type="button"
-                  onClick={loadSources}
-                  className="inline-flex items-center gap-1.5 text-white hover:underline cursor-pointer"
-                >
-                  <RefreshCw size={14} aria-hidden="true" />
-                  <span>Retry</span>
-                </button>
-              </div>
-            )}
-
-            {!sourcesLoading && !sourcesError && sources.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center my-4">
-                <FileText
-                  size={24}
-                  className="text-[#958ea0] mx-auto mb-3"
-                  aria-hidden="true"
-                />
-                <p className="text-sm font-medium text-[#dfe2f3]">
-                  No sources attached yet
-                </p>
-                <p className="mt-1.5 text-sm text-[#958ea0] leading-relaxed">
-                  Adding repos and documents arrives next
-                </p>
-              </div>
-            )}
-
-            {!sourcesLoading &&
-              !sourcesError &&
-              sources.map((src) => (
-                <div
-                  key={src.id}
-                  className="rounded-xl border border-white/10 bg-[#171b2d]/70 p-3.5 flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-white truncate">
-                      {src.title}
-                    </p>
-                    <p className="text-xs font-mono text-[#958ea0] mt-0.5 uppercase">
-                      {src.type} · {src.status}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(src.enabled)}
-                      aria-label={`Toggle ${src.title}`}
-                      onClick={() => handleToggleSource(src)}
-                      className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                        src.enabled ? "bg-primary-container" : "bg-white/15"
-                      }`}
-                    >
-                      <span
-                        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                          src.enabled ? "translate-x-4" : "translate-x-0"
-                        }`}
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSource(src)}
-                      aria-label={`Delete ${src.title}`}
-                      className="p-1.5 rounded-lg text-[#958ea0] hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </section>
-
-        {/* PANE 2: Chat */}
-        <section
-          aria-label="Chat"
-          className={`${
-            activeTab === "chat" ? "flex" : "hidden"
-          } lg:flex lg:col-span-5 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
-        >
-          <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2">
-              <MessageSquare size={17} className="text-primary" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-white">Chat</h2>
-            </div>
-            <span className="text-xs font-mono px-2 py-0.5 rounded bg-white/[0.05] text-[#cbc3d7]">
-              Read-only preview
-            </span>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
-            {messagesLoading && (
-              <div className="space-y-3 animate-pulse">
-                <div className="h-14 w-3/4 rounded-xl bg-white/[0.05]" />
-                <div className="h-20 w-5/6 ml-auto rounded-xl bg-white/[0.04]" />
-              </div>
-            )}
-
-            {!messagesLoading && messagesError && (
-              <div className="rounded-xl border border-error/30 bg-error-container/15 p-4 text-sm text-error space-y-3">
-                <p>{messagesError}</p>
-                <button
-                  type="button"
-                  onClick={loadMessages}
-                  className="inline-flex items-center gap-1.5 text-white hover:underline cursor-pointer"
-                >
-                  <RefreshCw size={14} aria-hidden="true" />
-                  <span>Retry</span>
-                </button>
-              </div>
-            )}
-
-            {!messagesLoading && !messagesError && messages.length === 0 && (
-              <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10">
-                <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/25 flex items-center justify-center mb-4 text-primary">
-                  <MessageSquare size={22} aria-hidden="true" />
-                </div>
-                <h3 className="text-base font-semibold text-white mb-1.5">
-                  Source-grounded notebook chat
-                </h3>
-                <p className="text-sm text-[#958ea0] max-w-[340px] leading-relaxed">
-                  Conversation history for this notebook appears here. Live source Q&amp;A arrives on Day 4.
-                </p>
-              </div>
-            )}
-
-            {!messagesLoading &&
-              !messagesError &&
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                    msg.role === "user"
-                      ? "ml-8 bg-primary/15 border border-primary/25 text-white"
-                      : "mr-4 bg-[#171b2d]/90 border border-white/10 text-[#dfe2f3]"
-                  }`}
-                >
-                  <div className="text-xs font-mono uppercase tracking-wider text-[#958ea0] mb-1">
-                    {msg.role}
-                  </div>
-                  <p className="whitespace-pre-wrap">{msg.content}</p>
-                </div>
-              ))}
-          </div>
-
-          <div className="p-4 border-t border-white/10 bg-[#0b0e18]/80 shrink-0">
-            <div className="rounded-xl border border-white/10 bg-[#121524]/70 px-3.5 py-2.5 flex items-center gap-3 opacity-70">
-              <input
-                type="text"
-                disabled
-                aria-label="Notebook chat input (disabled until Day 4)"
-                placeholder="Chat with sources arrives on Day 4"
-                className="flex-1 bg-transparent text-sm text-[#958ea0] placeholder:text-[#958ea0] focus:outline-none cursor-not-allowed"
-              />
-              <button
-                type="button"
-                disabled
-                aria-label="Send message (coming on Day 4)"
-                className="p-2 rounded-lg bg-white/10 text-[#958ea0] cursor-not-allowed"
-              >
-                <Send size={16} aria-hidden="true" />
-              </button>
-            </div>
-            <p className="mt-2 text-xs text-[#958ea0] text-center">
-              Chat with sources arrives on Day 4 · Meanwhile, capture findings in Studio Notes.
-            </p>
-          </div>
-        </section>
+        <ChatPane
+          messages={messages}
+          loading={messagesLoading}
+          error={messagesError}
+          chatError={chatError}
+          onRetryLoad={() => {
+            setMessagesLoading(true);
+            loadMessages();
+          }}
+          onSendMessage={handleSendChatMessage}
+          onRetryLastQuestion={
+            lastQuestion
+              ? () => handleSendChatMessage(lastQuestion)
+              : null
+          }
+          sending={sendingChat}
+          hasActiveSources={hasActiveSources}
+          multiSourceEnabled={multiSourceEnabled}
+          onSelectCitation={setActiveCitation}
+          isVisibleOnMobile={activeTab === "chat"}
+        />
 
         {/* PANE 3: Studio (Placeholders + Working Notes) */}
         <section
@@ -791,7 +721,10 @@ export default function NotebookWorkspace({ notebookId }) {
                   <p>{notesError}</p>
                   <button
                     type="button"
-                    onClick={loadNotes}
+                    onClick={() => {
+                      setNotesLoading(true);
+                      loadNotes();
+                    }}
                     className="inline-flex items-center gap-1.5 text-white hover:underline cursor-pointer"
                   >
                     <RefreshCw size={14} aria-hidden="true" />
@@ -839,6 +772,11 @@ export default function NotebookWorkspace({ notebookId }) {
           </div>
         </section>
       </main>
+
+      <CitationDrawer
+        citation={activeCitation}
+        onClose={() => setActiveCitation(null)}
+      />
     </div>
   );
 }

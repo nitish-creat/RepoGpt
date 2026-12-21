@@ -2,13 +2,14 @@
 pgvector-backed retrieval service for notebook workspaces.
 
 Searches only chunks belonging to the authenticated user's notebook whose
-sources have enabled=True and status='ready'. Reuses the re-ranking heuristics
-(code-vs-doc filtering, number boost, overview bypass, manifest handling) from
-vector_store.py and enforces a per-source diversity cap (<=60% when >1 sources
-are enabled) plus embedding model and dimension (768) guards.
+sources have enabled=True and status='ready'. Applies code-vs-doc filtering,
+number-match boosting, overview bypass, and manifest handling, and enforces a
+per-source diversity cap (<=60% when >1 sources are enabled) plus embedding model
+and dimension (768) guards.
 """
 
 import math
+import re
 import uuid
 from typing import Any
 
@@ -19,13 +20,36 @@ from app.core.config import settings
 from app.db.models import ChunkRecord, Source
 from app.db.repositories.sources import list_active_sources
 from app.services.embeddings import embed_text
-from app.services.vector_store import (
-    _NUMBER_MATCH_BOOST,
-    _NUMBER_PATTERN,
-    RAW_BLOCK_PENALTY,
-    _wants_code,
-    _wants_overview,
+
+_NUMBER_PATTERN = re.compile(r"\b\d{2,5}\b")
+_NUMBER_MATCH_BOOST = 0.5
+RAW_BLOCK_PENALTY = 0.08
+
+_CODE_INTENT_WORDS = (
+    "code", "function", "class", "implementation", "implement",
+    "snippet", "how does", "how is", "show me", "write", "logic",
 )
+
+_OVERVIEW_INTENT_WORDS = (
+    "overview", "tell me about", "what does this", "what is this",
+    "explain this repo", "explain the repo", "about this repo",
+    "about this project", "summarize", "summary", "how many",
+    "what problems", "what files", "structure of", "all the",
+    "list all", "list the",
+    "is there", "are there", "does this repo", "does this project",
+    "which files", "any file", "any notebook", "how many files",
+    "how many problems", "what kind of files", "what type of files",
+)
+
+
+def _wants_code(query: str) -> bool:
+    q = query.lower()
+    return any(word in q for word in _CODE_INTENT_WORDS)
+
+
+def _wants_overview(query: str) -> bool:
+    q = query.lower()
+    return any(word in q for word in _OVERVIEW_INTENT_WORDS)
 
 
 class EmbeddingMismatchError(ValueError):

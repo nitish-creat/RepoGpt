@@ -15,8 +15,8 @@ function StatItem({ stat, index }) {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      setHasAnimated(true);
-      return;
+      const raf = requestAnimationFrame(() => setHasAnimated(true));
+      return () => cancelAnimationFrame(raf);
     }
 
     const observer = new IntersectionObserver(

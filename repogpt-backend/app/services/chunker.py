@@ -3,7 +3,7 @@ Phase 4: Chunking
 
 Takes the structural CodeBlocks from Phase 3 (AST parsing) and turns them
 into final "chunks" — the actual pieces of text that get embedded and
-stored in ChromaDB.
+stored in pgvector.
 
 Rule of thumb: prefer keeping a whole function/class together over hitting
 an exact size target. Only split when something is genuinely oversized.
@@ -201,7 +201,7 @@ def chunk_repo(repo_local_path: str) -> list[Chunk]:
     questions about what a file *says*, they're questions about what
     files *exist*. The manifest chunk is a flat list of every ingested
     file path, tagged is_doc=True so it's included whenever documentation
-    context is relevant (see vector_store.py's overview-query handling).
+    context is relevant (see retrieval.py's overview-query handling).
     """
     source_files = get_source_files(repo_local_path)
     all_chunks: list[Chunk] = []

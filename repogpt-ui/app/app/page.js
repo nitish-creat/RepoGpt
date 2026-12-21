@@ -1,10 +1,19 @@
+"use client";
+
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import NotebooksView from "@/components/notebooks/NotebooksView";
 
-export const metadata = {
-  title: "Notebooks — RepoGPT",
-  description: "Manage your RepoGPT codebase notebooks and notes.",
-};
+function NotebooksPageInner() {
+  const searchParams = useSearchParams();
+  const initialOpenCreate = searchParams.get("create") === "1";
+  return <NotebooksView initialOpenCreate={initialOpenCreate} />;
+}
 
 export default function NotebooksPage() {
-  return <NotebooksView />;
+  return (
+    <Suspense fallback={null}>
+      <NotebooksPageInner />
+    </Suspense>
+  );
 }

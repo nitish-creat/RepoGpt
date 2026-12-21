@@ -1,7 +1,6 @@
 fastapi
 uvicorn[standard]
 gitpython
-chromadb
 sentence-transformers
 ollama
 google-genai

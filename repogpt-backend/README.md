@@ -1,6 +1,6 @@
 # RepoGPT Backend
 
-FastAPI backend implementing the full RAG pipeline for RepoGPT — code repository ingestion, multi-format document analysis, and multi-provider LLM generation.
+FastAPI backend implementing RepoGPT's multi-source notebook RAG pipeline — Postgres + `pgvector` semantic indexing, repository & multi-format document ingestion, Supabase JWT authentication, and multi-provider LLM generation.
 
 ## Setup
 
@@ -9,6 +9,12 @@ python -m venv venv
 venv\Scripts\activate      # Windows  OR  source venv/bin/activate (Mac/Linux)
 pip install -r requirements.txt
 copy .env.example .env     # Windows  OR  cp .env.example .env     (Mac/Linux)
+```
+
+Set `DATABASE_URL` (Supabase Postgres Session Pooler on port `5432`, with `pgvector` enabled) and `SUPABASE_URL`, then run migrations:
+
+```bash
+alembic upgrade head
 ```
 
 ## LLM Provider Setup
@@ -26,17 +32,18 @@ RepoGPT supports **Ollama** (default local model), **Google Gemini**, and **Groq
    ```
 
 ### 2. Google Gemini (Cloud)
-1. Obtain an API key from Google AI Studio (free tier available).
+1. Obtain an API key from Google AI Studio (`https://aistudio.google.com/`).
 2. In `.env`:
    ```bash
    LLM_PROVIDER=gemini
    GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    LLM_FALLBACK_TO_OLLAMA=true
    ```
+   (Run `python -m app.scripts.list_gemini_models` to check models available for your key.)
 
 ### 3. Groq (Cloud — Fast Inference)
-1. Obtain an API key from Groq Console (free tier available).
+1. Obtain an API key from Groq Console (`https://console.groq.com/`).
 2. In `.env`:
    ```bash
    LLM_PROVIDER=groq
@@ -45,14 +52,14 @@ RepoGPT supports **Ollama** (default local model), **Google Gemini**, and **Groq
    LLM_FALLBACK_TO_OLLAMA=true
    ```
 
-*Note: With `LLM_FALLBACK_TO_OLLAMA=true`, transient rate-limit (429) or cloud provider downtime (503) errors will automatically retry once on local Ollama.*
+*Note: With `LLM_FALLBACK_TO_OLLAMA=true`, transient rate-limit (429) or cloud provider downtime (503) errors retry on local Ollama.*
 
 ---
 
 ## Run
 
 ```bash
-# Recommended (watches app/ directory only, avoiding infinite reload loops on storage/):
+# Recommended (watches app/ directory only, avoiding reload loops on storage/):
 uvicorn app.main:app --reload --reload-dir app --port 8000
 
 # Or via the runner script:
@@ -61,79 +68,70 @@ python run.py
 
 - Server: `http://localhost:8000`
 - Interactive docs: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/health`
+- Health check: `GET /health`
+- DB readiness check: `GET /ready`
 - LLM provider status: `GET /api/llm/status`
+
+---
+
+## API Routes (`/api/v1/*`, authenticated via Supabase Bearer JWT)
+
+- `GET /api/v1/me` — authenticated user profile (`id`, `email`)
+- `GET /api/v1/notebooks`, `POST /api/v1/notebooks`, `GET/PATCH/DELETE /api/v1/notebooks/{notebook_id}` — notebook CRUD
+- `GET /api/v1/notebooks/{notebook_id}/sources` — list notebook sources
+- `POST /api/v1/notebooks/{notebook_id}/sources/repo` — queue async GitHub repo clone + indexing (`202`)
+- `POST /api/v1/notebooks/{notebook_id}/sources/document` — queue async document (PDF, DOCX, TXT, MD) indexing (`202`)
+- `GET /api/v1/sources/{source_id}/status` — poll ingestion progress/status/error
+- `GET /api/v1/sources/{source_id}/file?path=...` — fetch indexed source/file content for the citation viewer
+- `PATCH /api/v1/sources/{source_id}`, `DELETE /api/v1/sources/{source_id}` — toggle enabled or delete source + chunks
+- `GET /api/v1/notebooks/{notebook_id}/messages`, `POST /api/v1/notebooks/{notebook_id}/messages`, `POST /api/v1/notebooks/{notebook_id}/chat` — chat history & grounded multi-source Q&A with verified citations
+- `GET /api/v1/notebooks/{notebook_id}/notes`, `POST /api/v1/notebooks/{notebook_id}/notes`, `DELETE /api/v1/notes/{note_id}` — pinned workspace notes
 
 ---
 
 ## Structure
 
 ```
+alembic/versions/0001_initial.py  - Postgres + pgvector schema migration
 app/
-  main.py                    - FastAPI app entrypoint, CORS, router registration
-  core/
-    config.py                - all settings, provider budgets & ignore rules in one place
-  routers/
-    ingest.py                - POST /api/ingest/repo  (clone, filter, AST parse, embed, store)
-    documents.py             - POST /api/documents/upload (PDF, DOCX, TXT, MD with 10MB streaming cap)
-    query.py                 - POST /api/query        (similarity search, context build, citation check)
-    files.py                 - GET /api/repo/{id}/file, DELETE /api/repo/{id}
-    llm_status.py            - GET /api/llm/status    (reports active provider & configuration status)
+  main.py                    - FastAPI app entrypoint, CORS, lifespan warmup, router registration
+  core/config.py             - Settings, quotas, budgets & ignore rules
+  auth/
+    jwt.py                   - Supabase JWT verification (JWKS + optional HS256 secret)
+    deps.py                  - get_current_user dependency
+  db/
+    models.py                - SQLAlchemy + pgvector models (notebooks, sources, source_chunks, ingest_jobs, messages, notes)
+    session.py               - Engine, SessionLocal, health checks
+    repositories/            - User-scoped DB access helpers (notebooks, sources, chats, notes, usage)
+  api/v1/                    - Authenticated v1 routers & Pydantic schemas
+  routers/llm_status.py      - GET /api/llm/status
   services/
-    repo_clone.py            - Clones GitHub repo locally (idempotent, Git stall timeout)
-    file_filter.py           - Filters out noise (.git, node_modules, lockfiles)
-    ast_parser.py            - Parses Python into function/class blocks via AST
-    document_loader.py       - Extracts clean text from PDF (pypdf), DOCX (python-docx), TXT, MD
-    chunker.py               - Turns AST blocks or document pages into chunks
-    embeddings.py            - Text to vectors via sentence-transformers (shared singleton)
-    vector_store.py          - ChromaDB storage & search (per-repo isolation, number-match boost, overview mode)
+    repo_clone.py            - Shallow GitHub clone (non-interactive, stall timeouts)
+    file_filter.py           - Noise & binary filtering
+    ast_parser.py            - Python AST parsing (functions/classes)
+    document_loader.py       - PDF (pypdf), DOCX (python-docx), TXT, MD extraction + magic-byte validation
+    chunker.py               - Code & document chunking with line/page metadata
+    embeddings.py            - sentence-transformers all-mpnet-base-v2 (768-dim singleton)
+    notebook_ingest.py       - Background source ingestion pipeline & quota enforcement
+    retrieval.py             - pgvector semantic search + heuristics + diversity cap
+    query_pipeline.py        - Grounded prompt assembly, llm.generate, citation containment check
     llm.py                   - Multi-provider abstraction (Ollama, Gemini, Groq) with fallback
-    query_pipeline.py        - Context assembly, LLM prompting, anti-hallucination citation verification
-    file_reader.py           - Path-traversal protected file viewer reader
 ```
-
----
-
-## API Upload Limits & Security Controls
-
-- **Document Ingest (`POST /api/documents/upload`):**
-  - **10 MB streaming size cap:** Streamed chunk-by-chunk to disk without loading entire payloads into memory. Rejects files larger than 10MB with HTTP 413.
-  - **Magic-byte verification:** Rejects disguised executables/scripts. Validates `%PDF-` for PDFs and `PK\x03\x04` for DOCX.
-  - **Encrypted/Scanned PDF guard:** Rejects password-protected PDFs and image-only (scanned) PDFs with HTTP 422.
-  - **Deduplication:** Uses SHA-1 hash of file content to prevent redundant vector storage.
-- **Repository File Viewer (`GET /api/repo/{id}/file`):**
-  - Path traversal protection (resolves symlinks and ensures paths remain inside repo boundaries). 1 MB size cap.
 
 ---
 
 ## Running Tests
 
-Install test requirements:
 ```bash
-pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pytest -q --cov=app --cov-report=term-missing
 ```
 
-Run test suite:
-```bash
-pytest tests/ -v
-```
+Heavy ML and cloud dependencies (`torch`, `sentence-transformers`, cloud SDKs) are stubbed/mocked in `tests/conftest.py` and per-test monkeypatches so unit/router tests execute rapidly. Optional real-Postgres integration tests run when `RUN_DB_INTEGRATION=1` with a test database configured.
 
-With coverage report (target ≥ 90%):
-```bash
-pytest tests/ --cov=app --cov-report=term-missing
-```
-
-**Current:** 98 tests, 90% coverage. Heavy ML dependencies (`torch`, `sentence-transformers`, `chromadb`, cloud SDKs) are mocked in `tests/conftest.py` — tests verify business logic, security guards, citation verification, and error mappings in seconds.
-
-Test coverage mapping:
-- `test_repo_clone.py` — Idempotency, shallow clone, Windows read-only file cleanup
-- `test_file_filter.py` — Directory and extension noise filtering
-- `test_ast_parser.py` — Function/class AST extraction, unreadable file handling
-- `test_chunker.py` — Oversized block splitting, `is_doc` distinction, document page chunking
-- `test_embeddings.py` — Embedding cache and batching
-- `test_vector_store.py` — ChromaDB collection isolation, number-match boost, overview sampling
-- `test_query_pipeline.py` — Context budgets, citation verification, document system prompt
-- `test_file_reader.py` — Path traversal security and file size caps
-- `test_routers.py` — Real FastAPI route integration tests
-- `test_llm.py` — Multi-provider dispatch, error hierarchy (429/503), Ollama fallback
-- `test_documents.py` — PDF/DOCX/TXT/MD extraction, magic bytes, 10MB cap, deduplication
+Test modules:
+- `test_ast_parser.py`, `test_chunker.py`, `test_documents.py`, `test_embeddings.py`, `test_file_filter.py`, `test_repo_clone.py`
+- `test_auth_jwt.py` — JWKS/HS256 verification and auth dependencies
+- `test_llm.py` — Provider selection, key validation, 429/503/Ollama fallback
+- `test_query_pipeline.py` — Context budgets, citation containment checks
+- `test_routers.py` — Health/status routes and confirmation legacy routes return `404`
+- `test_v1_api.py`, `test_v1_ingest.py`, `test_v1_retrieval_chat.py` — Notebook CRUD, async ingestion, pgvector retrieval, chat citations, and usage quotas

@@ -14,7 +14,7 @@ from app.auth import CurrentUser, get_current_user
 from app.core.config import settings
 from app.db.models import Base, ChunkRecord, Message, Notebook, Source, Usage
 from app.db.session import get_db
-from app.main import app, create_app, validate_legacy_cors_startup
+from app.main import app
 from app.services.embeddings import embed_text
 from app.services.llm import LLMConfigError, LLMRateLimitError, LLMUnavailableError
 from app.services.retrieval import EmbeddingMismatchError, search
@@ -439,23 +439,6 @@ def test_chat_quota_and_llm_error_mapping(v1_chat_env, monkeypatch):
         assert c.post(f"/api/v1/notebooks/{nb_a}/chat", json={"question": "first"}).status_code == 200
         blocked = c.post(f"/api/v1/notebooks/{nb_a}/chat", json={"question": "second"})
         assert blocked.status_code == 429
-
-
-def test_legacy_routes_flag_and_cors_warning(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "legacy_routes_enabled", False)
-    no_legacy_app = create_app()
-    with TestClient(no_legacy_app) as c:
-        assert c.get("/health").status_code == 200
-        assert c.get("/api/llm/status").status_code == 200
-        assert c.post("/api/ingest/repo", json={"repo_url": "https://github.com/a/b"}).status_code == 404
-        assert c.post("/api/query", json={"repo_id": "x", "question": "y"}).status_code == 404
-
-    monkeypatch.setattr(settings, "legacy_routes_enabled", True)
-    monkeypatch.setattr(settings, "cors_origins", "http://localhost:3000,https://repogpt.vercel.app")
-    with caplog.at_level(logging.WARNING):
-        validate_legacy_cors_startup()
-    assert "LEGACY_ROUTES_ENABLED=true" in caplog.text
-    assert "repogpt.vercel.app" in caplog.text
 
 
 @pytest.mark.skipif(

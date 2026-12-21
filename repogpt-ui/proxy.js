@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import { sanitizeRedirectPath } from "@/lib/authRedirect";
 
-const PROTECTED_PREFIXES = ["/app", "/legacy", "/chat", "/processing"];
+const PROTECTED_PREFIXES = ["/app"];
 
 function isProtectedPath(pathname) {
   return PROTECTED_PREFIXES.some(

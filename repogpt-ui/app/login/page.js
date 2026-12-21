@@ -22,17 +22,11 @@ function LoginContent() {
   const safeNext = sanitizeRedirectPath(searchParams.get("next"), "/app");
 
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState(
-    errorCode ? ERROR_MESSAGES[errorCode] || "Sign-in failed. Please try again." : ""
-  );
-
-  useEffect(() => {
-    if (errorCode) {
-      setErrorMessage(
-        ERROR_MESSAGES[errorCode] || "Sign-in failed. Please try again."
-      );
-    }
-  }, [errorCode]);
+  const [actionError, setActionError] = useState("");
+  const urlErrorMessage = errorCode
+    ? ERROR_MESSAGES[errorCode] || "Sign-in failed. Please try again."
+    : "";
+  const errorMessage = actionError || urlErrorMessage;
 
   useEffect(() => {
     let active = true;
@@ -52,7 +46,7 @@ function LoginContent() {
   }, [router, safeNext]);
 
   async function handleGitHubLogin() {
-    setErrorMessage("");
+    setActionError("");
     setLoading(true);
 
     try {
@@ -66,11 +60,11 @@ function LoginContent() {
       });
 
       if (error) {
-        setErrorMessage(error.message || "Could not start GitHub sign-in.");
+        setActionError(error.message || "Could not start GitHub sign-in.");
         setLoading(false);
       }
     } catch (err) {
-      setErrorMessage(
+      setActionError(
         err?.message || "Could not start GitHub sign-in. Please try again."
       );
       setLoading(false);

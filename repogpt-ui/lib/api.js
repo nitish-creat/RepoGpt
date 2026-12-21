@@ -1,9 +1,9 @@
 import { createClient } from "@/lib/supabase/client";
 
 /**
- * Thin wrapper around the RepoGPT backend API.
- * Kept in one file so the base URL, auth token injection, and error handling
- * live in one place.
+ * Auth-aware API wrapper for the RepoGPT v1 backend.
+ * Attaches Supabase Bearer access_token from the SSR session cookie, handles
+ * 401 by signing out and redirecting to /login, and maps HTTP errors cleanly.
  */
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -46,8 +46,17 @@ function getFriendlyStatusMessage(status, detail) {
   if (status === 409) {
     return (
       parsedDetail ||
-      "This action conflicts with your current workspace limits. Please review and try again."
+      "This action conflicts with workspace rules or limits. Please review and try again."
     );
+  }
+  if (status === 413) {
+    return parsedDetail || "File exceeds the maximum upload limit.";
+  }
+  if (status === 422) {
+    return parsedDetail || "Invalid input or unreadable document.";
+  }
+  if (status === 429) {
+    return parsedDetail || "Rate limit reached. Please try again shortly.";
   }
   if (status === 503) {
     return (
@@ -89,10 +98,8 @@ async function signOutOnUnauthorized() {
 }
 
 /**
- * Auth-aware fetch wrapper for the authenticated v1 API.
- * Attaches Supabase Bearer access_token, parses JSON responses,
- * handles 401 by signing out and redirecting to /login, and maps
- * HTTP errors into ApiError { status, message }.
+ * Authenticated fetch wrapper for `/api/v1/*`.
+ * Sends JSON by default unless body is FormData.
  */
 export async function apiFetch(path, opts = {}) {
   const { headers: optHeaders, token: explicitToken, ...restOpts } = opts;
@@ -187,6 +194,41 @@ export function listSources(notebookId) {
   );
 }
 
+export function ingestRepoSource(notebookId, githubUrl) {
+  return apiFetch(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/sources/repo`,
+    {
+      method: "POST",
+      body: JSON.stringify({ github_url: githubUrl }),
+    }
+  );
+}
+
+export function ingestDocumentSource(notebookId, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiFetch(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/sources/document`,
+    {
+      method: "POST",
+      body: formData,
+    }
+  );
+}
+
+export function getSourceStatus(sourceId) {
+  return apiFetch(`/api/v1/sources/${encodeURIComponent(sourceId)}/status`, {
+    method: "GET",
+  });
+}
+
+export function getSourceFile(sourceId, path) {
+  return apiFetch(
+    `/api/v1/sources/${encodeURIComponent(sourceId)}/file?path=${encodeURIComponent(path)}`,
+    { method: "GET" }
+  );
+}
+
 export function updateSource(sourceId, { enabled, title }) {
   const payload = {};
   if (enabled !== undefined) payload.enabled = enabled;
@@ -210,6 +252,16 @@ export function listMessages(notebookId) {
   );
 }
 
+export function chatNotebook(notebookId, { question, history = [], topK = 8 }) {
+  return apiFetch(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/chat`,
+    {
+      method: "POST",
+      body: JSON.stringify({ question, history, top_k: topK }),
+    }
+  );
+}
+
 export function listNotes(notebookId) {
   return apiFetch(
     `/api/v1/notebooks/${encodeURIComponent(notebookId)}/notes`,
@@ -230,84 +282,6 @@ export function createNote(notebookId, { content, origin_message_id = null }) {
 export function deleteNote(noteId) {
   return apiFetch(`/api/v1/notes/${encodeURIComponent(noteId)}`, {
     method: "DELETE",
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Legacy Repo / Document Chat API Helpers (kept working on /legacy, /chat, /processing)
-// ---------------------------------------------------------------------------
-
-async function request(path, options = {}) {
-  let res;
-  const isFormData =
-    typeof FormData !== "undefined" && options.body instanceof FormData;
-  const headers = isFormData
-    ? { ...(options.headers || {}) }
-    : { "Content-Type": "application/json", ...(options.headers || {}) };
-
-  try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch {
-    throw new ApiError(
-      "Could not reach the backend. Is it running at " + API_BASE_URL + "?",
-      0
-    );
-  }
-
-  const data = await res.json().catch(() => null);
-
-  if (!res.ok) {
-    const fallback = `Request failed (${res.status})`;
-    const message = formatErrorDetail(data?.detail, fallback) || fallback;
-    throw new ApiError(message, res.status);
-  }
-
-  return data;
-}
-
-/** Phase 1-6: clone, filter, parse, chunk, embed, store a repo. */
-export function ingestRepo(repoUrl) {
-  return request("/api/ingest/repo", {
-    method: "POST",
-    body: JSON.stringify({ repo_url: repoUrl }),
-  });
-}
-
-/** Phase 7-11: embed the question, retrieve chunks, call the LLM, verify. */
-export function queryRepo(repoId, question, topK = 8, history = []) {
-  return request("/api/query", {
-    method: "POST",
-    body: JSON.stringify({ repo_id: repoId, question, top_k: topK, history }),
-  });
-}
-
-/** Fetch raw content of a specific file in a repo. */
-export function getFileContent(repoId, filePath) {
-  return request(
-    `/api/repo/${encodeURIComponent(repoId)}/file?path=${encodeURIComponent(filePath)}`,
-    {
-      method: "GET",
-    }
-  );
-}
-
-/** Delete a repo's backend data (ChromaDB collection + cloned files). */
-export function deleteRepo(repoId) {
-  return request(`/api/repo/${encodeURIComponent(repoId)}`, {
-    method: "DELETE",
-  });
-}
-
-/** Upload and ingest a document (PDF, DOCX, TXT, MD). */
-export function uploadDocument(file) {
-  const formData = new FormData();
-  formData.append("file", file);
-  return request("/api/documents/upload", {
-    method: "POST",
-    body: formData,
   });
 }
 
