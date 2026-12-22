@@ -335,6 +335,45 @@ def test_retrieval_guards_embedding_model_and_dimension(v1_chat_env):
         with pytest.raises(EmbeddingMismatchError, match="dimension"):
             search(db, user_a, nb_dim, "def b")
 
+    # When both a matching and mismatched source are enabled, mismatched is skipped cleanly
+    nb_mixed = uuid.UUID(v1_chat_env["client"].post("/api/v1/notebooks", json={"title": "Mixed NB"}).json()["id"])
+    with SessionLocal() as db:
+        s_match = _seed_source_with_chunks(
+            db,
+            user_id=user_a,
+            notebook_id=nb_mixed,
+            title="org/match-model",
+            embedding_model="all-mpnet-base-v2",
+            chunks_spec=[
+                {
+                    "file_path": "good.py",
+                    "start_line": 1,
+                    "end_line": 2,
+                    "name": "good_fn",
+                    "text": "def good_fn(): return 'alpha'",
+                }
+            ],
+        )
+        _seed_source_with_chunks(
+            db,
+            user_id=user_a,
+            notebook_id=nb_mixed,
+            title="org/old-model",
+            embedding_model="gemini-embedding-001",
+            chunks_spec=[
+                {
+                    "file_path": "bad.py",
+                    "start_line": 1,
+                    "end_line": 2,
+                    "name": "good_fn",
+                    "text": "def good_fn(): return 'alpha'",
+                }
+            ],
+        )
+        hits = search(db, user_a, nb_mixed, "good_fn alpha", top_k=5)
+        assert len(hits) == 1
+        assert hits[0]["metadata"]["source_id"] == str(s_match.id)
+
 
 def test_chat_endpoint_happy_path_citations_and_persistence(v1_chat_env):
     c = v1_chat_env["client"]

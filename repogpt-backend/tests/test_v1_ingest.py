@@ -1,5 +1,8 @@
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import shutil
+import threading
+import time
 import uuid
 from unittest.mock import patch
 
@@ -265,29 +268,65 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
         )
         assert dup.status_code == 409
 
-        # 2. Active job limit (<= 1 per user) -> 429
-        src_pending = Source(
-            notebook_id=nb_a,
-            user_id=v1_ingest_env["user_a"].id,
-            type="repo",
-            title="org/pending",
-            origin="https://github.com/org/pending",
-            status="processing",
-        )
+        # 2. Multiple concurrent active jobs allowed up to max_active_jobs_per_user (default 5) -> 429 at limit
+        nb_extra = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Extra NB"}).json()["id"])
+        seeded_active_ids = []
         with SessionLocal() as db:
-            db.add(src_pending)
+            for idx in range(settings.max_active_jobs_per_user - 1):
+                src_pending = Source(
+                    notebook_id=nb_extra,
+                    user_id=v1_ingest_env["user_a"].id,
+                    type="repo",
+                    title=f"org/pending-{idx}",
+                    origin=f"https://github.com/org/pending-{idx}",
+                    status="processing",
+                )
+                db.add(src_pending)
+                db.flush()
+                db.add(
+                    Job(
+                        notebook_id=nb_extra,
+                        source_id=src_pending.id,
+                        user_id=v1_ingest_env["user_a"].id,
+                        kind="ingest_repo",
+                        status="processing",
+                        progress=25,
+                    )
+                )
+                seeded_active_ids.append(src_pending.id)
+            db.commit()
+
+        # Under cap (4 seeded in nb_extra out of 5) -> 202 allowed in nb_a!
+        second_allowed = c.post(
+            f"/api/v1/notebooks/{nb_a}/sources/repo",
+            json={"github_url": "https://github.com/org/second-allowed"},
+        )
+        assert second_allowed.status_code == 202
+
+        # Re-seed active job back up to max_active_jobs_per_user -> 429 on 6th active job across notebooks
+        with SessionLocal() as db:
+            src_extra = Source(
+                notebook_id=nb_extra,
+                user_id=v1_ingest_env["user_a"].id,
+                type="repo",
+                title="org/pending-cap",
+                origin="https://github.com/org/pending-cap",
+                status="pending",
+            )
+            db.add(src_extra)
             db.flush()
             db.add(
                 Job(
-                    notebook_id=nb_a,
-                    source_id=src_pending.id,
+                    notebook_id=nb_extra,
+                    source_id=src_extra.id,
                     user_id=v1_ingest_env["user_a"].id,
                     kind="ingest_repo",
-                    status="processing",
-                    progress=25,
+                    status="pending",
+                    progress=0,
                 )
             )
             db.commit()
+            seeded_active_ids.append(src_extra.id)
 
         active_blocked = c.post(
             f"/api/v1/notebooks/{nb_a}/sources/repo",
@@ -295,9 +334,10 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
         )
         assert active_blocked.status_code == 429
 
-        # Clear pending job, then hit 5-source notebook cap -> 409
-        assert c.delete(f"/api/v1/sources/{src_pending.id}").status_code == 200
-        for i in range(4):
+        # Clear seeded active jobs (delete nb_extra), then hit 5-source notebook cap on nb_a -> 409
+        for sid in seeded_active_ids:
+            assert c.delete(f"/api/v1/sources/{sid}").status_code == 200
+        for i in range(3):
             r = c.post(
                 f"/api/v1/notebooks/{nb_a}/sources/repo",
                 json={"github_url": f"https://github.com/org/repo-{i}"},
@@ -420,3 +460,284 @@ def test_document_upload_protections_and_ingest(v1_ingest_env, monkeypatch):
     )
     assert r_docx.status_code == 202
     assert c.get(f"/api/v1/sources/{r_docx.json()['source_id']}/status").json()["status"] == "ready"
+
+
+def test_parallel_ingest_worker_pool_queues_excess_and_interleaves_embeddings(
+    v1_ingest_env, sample_repo, monkeypatch
+):
+    from app.services import embeddings, notebook_ingest
+
+    c = v1_ingest_env["client"]
+    nb_a = v1_ingest_env["nb_a"]
+    SessionLocal = v1_ingest_env["SessionLocal"]
+
+    monkeypatch.setattr(settings, "ingest_max_concurrency", 2)
+    monkeypatch.setattr(settings, "ingest_embed_slice_size", 2)
+    monkeypatch.setattr(settings, "db_insert_batch_size", 2)
+    notebook_ingest._reset_ingest_coordinator()
+
+    both_started = threading.Event()
+    release_clones = threading.Event()
+    clone_lock = threading.Lock()
+    active_clones = {"count": 0, "max_seen": 0}
+
+    def blocking_clone(url, dest):
+        with clone_lock:
+            active_clones["count"] += 1
+            if active_clones["count"] > active_clones["max_seen"]:
+                active_clones["max_seen"] = active_clones["count"]
+            if active_clones["count"] >= 2:
+                both_started.set()
+        if "queued-third" not in url:
+            release_clones.wait(timeout=5.0)
+        shutil.copytree(sample_repo, dest)
+        with clone_lock:
+            active_clones["count"] -= 1
+        return "main"
+
+    # Track single-model loading and zero overlapping embed_batch executions
+    embed_overlap = {"in_call": 0, "max_overlap": 0, "slices": 0}
+    embed_guard = threading.Lock()
+    real_embed_batch = embeddings.embed_batch
+
+    def tracked_embed_batch(texts):
+        with embed_guard:
+            embed_overlap["in_call"] += 1
+            embed_overlap["max_overlap"] = max(embed_overlap["max_overlap"], embed_overlap["in_call"])
+            embed_overlap["slices"] += 1
+        try:
+            return real_embed_batch(texts)
+        finally:
+            with embed_guard:
+                embed_overlap["in_call"] -= 1
+
+    monkeypatch.setattr(notebook_ingest, "shallow_clone_to_path", blocking_clone)
+    monkeypatch.setattr(notebook_ingest, "embed_batch", tracked_embed_batch)
+
+    results = {}
+
+    def post_repo(key, slug):
+        results[key] = c.post(
+            f"/api/v1/notebooks/{nb_a}/sources/repo",
+            json={"github_url": f"https://github.com/org/{slug}"},
+        )
+
+    t1 = threading.Thread(target=post_repo, args=("r1", "first-parallel"))
+    t2 = threading.Thread(target=post_repo, args=("r2", "second-parallel"))
+    t1.start()
+    t2.start()
+
+    assert both_started.wait(timeout=5.0), "Two jobs should run concurrently inside pool=2"
+
+    # Enqueue a 3rd source while both worker slots are busy
+    with SessionLocal() as db:
+        from app.services.notebook_ingest import create_source_and_job, enqueue_repo_ingest_job
+
+        src3, job3 = create_source_and_job(
+            db,
+            user_id=v1_ingest_env["user_a"].id,
+            notebook_id=nb_a,
+            source_type="repo",
+            title="org/queued-third",
+            origin="https://github.com/org/queued-third",
+            job_kind="ingest_repo",
+        )
+        fut3 = enqueue_repo_ingest_job(
+            source_id=src3.id,
+            job_id=job3.id,
+            user_id=v1_ingest_env["user_a"].id,
+            notebook_id=nb_a,
+            github_url="https://github.com/org/queued-third",
+            session_factory=SessionLocal,
+        )
+
+    # While slots 1 & 2 are still blocked, source 3 must report pending + queued_position=1
+    st3 = c.get(f"/api/v1/sources/{src3.id}/status").json()
+    assert st3["status"] == "pending"
+    assert st3["stage"] == "queued"
+    assert st3["queued_position"] == 1
+
+    release_clones.set()
+    t1.join(timeout=10.0)
+    t2.join(timeout=10.0)
+    fut3.result(timeout=10.0)
+
+    assert results["r1"].status_code == 202
+    assert results["r2"].status_code == 202
+    assert active_clones["max_seen"] == 2
+    assert embed_overlap["max_overlap"] == 1
+    assert embed_overlap["slices"] >= 3
+
+    for sid in (results["r1"].json()["source_id"], results["r2"].json()["source_id"], str(src3.id)):
+        st = c.get(f"/api/v1/sources/{sid}/status").json()
+        assert st["status"] == "ready"
+        assert st["progress"] == 100
+        assert st["stage"] is None
+        assert st["queued_position"] is None
+        assert st["stats"]["chunks"] > 0
+
+    with SessionLocal() as db:
+        count_chunks = db.query(ChunkRecord).filter_by(source_id=src3.id).count()
+        assert count_chunks == c.get(f"/api/v1/sources/{src3.id}/status").json()["stats"]["chunks"]
+
+
+def test_stage_progression_startup_sweep_and_stale_job_timeout(v1_ingest_env, sample_repo, monkeypatch):
+    from app.services import notebook_ingest
+
+    c = v1_ingest_env["client"]
+    nb_a = v1_ingest_env["nb_a"]
+    user_a = v1_ingest_env["user_a"].id
+    SessionLocal = v1_ingest_env["SessionLocal"]
+
+    # 1. Stage progression recorded cleanly across cloning -> parsing -> embedding -> saving
+    recorded_stages = []
+    orig_update = notebook_ingest._update_progress
+
+    def spy_update(db, source_id, job_id, **kwargs):
+        if kwargs.get("stage"):
+            recorded_stages.append(kwargs["stage"])
+        return orig_update(db, source_id, job_id, **kwargs)
+
+    with patch("app.services.notebook_ingest._update_progress", side_effect=spy_update), \
+         patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+        resp = c.post(
+            f"/api/v1/notebooks/{nb_a}/sources/repo",
+            json={"github_url": "https://github.com/org/stage-check"},
+        )
+    assert resp.status_code == 202
+    assert ["cloning", "parsing", "embedding", "saving"] == [
+        s for i, s in enumerate(recorded_stages) if i == 0 or s != recorded_stages[i - 1]
+    ]
+
+    # 2. Startup sweep fails orphaned jobs from previous process but keeps current-process owned jobs
+    with SessionLocal() as db:
+        old_src = Source(
+            notebook_id=nb_a, user_id=user_a, type="repo", title="org/old-orphaned",
+            origin="https://github.com/org/old-orphaned", status="processing", stats={"_stage": "embedding"},
+        )
+        owned_src = Source(
+            notebook_id=nb_a, user_id=user_a, type="repo", title="org/current-owned",
+            origin="https://github.com/org/current-owned", status="pending",
+        )
+        db.add_all([old_src, owned_src])
+        db.flush()
+        old_job = Job(
+            notebook_id=nb_a, source_id=old_src.id, user_id=user_a,
+            kind="ingest_repo", status="processing", progress=55,
+        )
+        owned_job = Job(
+            notebook_id=nb_a, source_id=owned_src.id, user_id=user_a,
+            kind="ingest_repo", status="pending", progress=0,
+        )
+        db.add_all([old_job, owned_job])
+        db.commit()
+
+        notebook_ingest._register_queued_job(owned_src.id, owned_job.id)
+
+    swept = notebook_ingest.sweep_interrupted_jobs(session_factory=SessionLocal)
+    assert swept == 1
+
+    with SessionLocal() as db:
+        assert db.get(Source, old_src.id).status == "failed"
+        assert db.get(Source, old_src.id).error == notebook_ingest.INTERRUPTED_ERROR_MSG
+        assert db.get(Job, old_job.id).status == "failed"
+        assert db.get(Source, owned_src.id).status == "pending"
+        assert db.get(Job, owned_job.id).status == "pending"
+
+    notebook_ingest._clear_runtime_job(owned_src.id, owned_job.id)
+    assert c.delete(f"/api/v1/sources/{old_src.id}").status_code == 200
+    assert c.delete(f"/api/v1/sources/{owned_src.id}").status_code == 200
+
+    # 3. Stale-job timeout sweeps runaway active slots so new uploads succeed instead of 429
+    nb_timeout = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Timeout NB"}).json()["id"])
+    monkeypatch.setattr(settings, "max_active_jobs_per_user", 1)
+    monkeypatch.setattr(settings, "ingest_job_timeout_seconds", 60)
+    expired_time = datetime.now(timezone.utc) - timedelta(seconds=120)
+    with SessionLocal() as db:
+        stale_src = Source(
+            notebook_id=nb_timeout, user_id=user_a, type="repo", title="org/stale-job",
+            origin="https://github.com/org/stale-job", status="processing",
+        )
+        db.add(stale_src)
+        db.flush()
+        stale_job = Job(
+            notebook_id=nb_timeout, source_id=stale_src.id, user_id=user_a,
+            kind="ingest_repo", status="processing", progress=30,
+            created_at=expired_time, updated_at=expired_time,
+        )
+        db.add(stale_job)
+        db.commit()
+
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+        fresh = c.post(
+            f"/api/v1/notebooks/{nb_timeout}/sources/repo",
+            json={"github_url": "https://github.com/org/fresh-after-timeout"},
+        )
+    assert fresh.status_code == 202
+    with SessionLocal() as db:
+        assert db.get(Source, stale_src.id).status == "failed"
+        assert "timed out" in db.get(Source, stale_src.id).error.lower()
+
+    # 4. Intra-job runtime timeout catches runaway stage cleanly
+    monkeypatch.setattr(settings, "ingest_job_timeout_seconds", 1)
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: (time.sleep(1.1), shutil.copytree(sample_repo, d))[-1]):
+        runaway = c.post(
+            f"/api/v1/notebooks/{nb_timeout}/sources/repo",
+            json={"github_url": "https://github.com/org/runaway-job"},
+        )
+    assert runaway.status_code == 202
+    st_runaway = c.get(f"/api/v1/sources/{runaway.json()['source_id']}/status").json()
+    assert st_runaway["status"] == "failed"
+    assert "timed out" in st_runaway["error"].lower()
+
+
+def test_global_length_sort_preserves_chunk_vector_mapping_across_slices(v1_ingest_env, monkeypatch):
+    import numpy as np
+    from app.services import notebook_ingest
+    from app.services.chunker import Chunk
+
+    SessionLocal = v1_ingest_env["SessionLocal"]
+    user_a = v1_ingest_env["user_a"].id
+    nb_a = v1_ingest_env["nb_a"]
+
+    monkeypatch.setattr(settings, "ingest_embed_slice_size", 2)
+    monkeypatch.setattr(settings, "db_insert_batch_size", 2)
+    monkeypatch.setattr(settings, "embedding_dimension", 768)
+
+    def deterministic_embed(texts):
+        return [[float(len(t))] + [0.0] * 767 for t in texts]
+
+    monkeypatch.setattr(notebook_ingest, "embed_batch", deterministic_embed)
+
+    chunks = [
+        Chunk("long " * 20, "a.py", 1, 5, "function", "long_fn", {"is_doc": False}),
+        Chunk("x", "b.py", 1, 2, "function", "tiny_fn", {"is_doc": False}),
+        Chunk("medium body", "c.py", 1, 3, "function", "med_fn", {"is_doc": False}),
+    ]
+    with SessionLocal() as db:
+        src, job = notebook_ingest.create_source_and_job(
+            db,
+            user_id=user_a,
+            notebook_id=nb_a,
+            source_type="repo",
+            title="org/order-check",
+            origin="https://github.com/org/order-check",
+            job_kind="ingest_repo",
+        )
+        stored = notebook_ingest._embed_and_store_chunks(
+            db,
+            source_id=src.id,
+            job_id=job.id,
+            notebook_id=nb_a,
+            user_id=user_a,
+            chunks=chunks,
+            source_files_rows=[],
+        )
+        assert stored == 3
+        rows = db.scalars(
+            select(ChunkRecord).where(ChunkRecord.source_id == src.id)
+        ).all()
+        by_path = {r.file_path: r for r in rows}
+        for c_obj in chunks:
+            expected_len = float(len(f"{c_obj.file_path}\n{c_obj.name}\n\n{c_obj.text}"))
+            assert np.isclose(by_path[c_obj.file_path].embedding[0], expected_len)
