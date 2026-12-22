@@ -69,22 +69,24 @@ export function createSourcePoller({
     const idsToPoll = Array.from(activeIds);
 
     try {
-      for (const sid of idsToPoll) {
-        if (stopped || !activeIds.has(sid)) continue;
-        try {
-          const data = await pollFn(sid);
-          if (stopped) return;
-          onStatus?.(sid, data);
-          if (data?.status === "ready" || data?.status === "failed") {
-            activeIds.delete(sid);
-            if (data.status === "ready") {
-              onReady?.(sid, data);
+      await Promise.all(
+        idsToPoll.map(async (sid) => {
+          if (stopped || !activeIds.has(sid)) return;
+          try {
+            const data = await pollFn(sid);
+            if (stopped) return;
+            onStatus?.(sid, data);
+            if (data?.status === "ready" || data?.status === "failed") {
+              activeIds.delete(sid);
+              if (data.status === "ready") {
+                onReady?.(sid, data);
+              }
             }
+          } catch {
+            // Keep polling on transient errors unless caller/state changes
           }
-        } catch {
-          // Keep polling on transient errors unless caller/state changes
-        }
-      }
+        })
+      );
     } finally {
       inFlight = false;
       scheduleNext();

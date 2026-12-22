@@ -20,6 +20,14 @@ import {
   validateGitHubRepoUrl,
 } from "@/lib/sourceValidation";
 
+const STAGE_DESCRIPTIONS = {
+  queued: "Queued — waiting for an open worker slot",
+  cloning: "Cloning repository",
+  parsing: "Parsing & chunking files",
+  embedding: "Generating embeddings",
+  saving: "Saving chunks to vector index",
+};
+
 function formatSourceStats(src) {
   const stats = src?.stats || {};
   if (src?.type === "document") {
@@ -360,7 +368,12 @@ export default function SourcesPane({
                         {src.title}
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <SourceStatusChip status={src.status} />
+                        <SourceStatusChip
+                          status={src.status}
+                          stage={src.stage}
+                          progress={src.progress}
+                          queuedPosition={src.queued_position}
+                        />
                         {statsLabel && (
                           <span className="text-xs font-mono text-[#958ea0]">
                             {statsLabel}
@@ -438,11 +451,17 @@ export default function SourcesPane({
                     <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
                       <div
                         className="h-full progress-gradient transition-all duration-300"
-                        style={{ width: `${Math.max(8, progress)}%` }}
+                        style={{
+                          width: `${src.status === "pending" ? 4 : Math.max(8, progress)}%`,
+                        }}
                       />
                     </div>
                     <p className="text-xs text-[#958ea0]">
-                      Indexing a large repo can take a few minutes ({progress}%)
+                      {src.status === "pending"
+                        ? src.queued_position
+                          ? `Queued (#${src.queued_position}) — starts automatically when a worker frees`
+                          : STAGE_DESCRIPTIONS.queued
+                        : `${STAGE_DESCRIPTIONS[src.stage] || "Processing source"} (${progress}%)`}
                     </p>
                   </div>
                 )}

@@ -179,6 +179,8 @@ export default function NotebookWorkspace({ notebookId }) {
               ...s,
               status: statusData.status,
               progress: statusData.progress,
+              stage: statusData.stage,
+              queued_position: statusData.queued_position,
               error: statusData.error,
               stats: statusData.stats || s.stats,
             }

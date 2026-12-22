@@ -131,7 +131,10 @@ export function formatIngestError(err) {
     );
   }
   if (status === 429) {
-    return "An ingestion job is already in progress. Wait for it to finish before adding another.";
+    return (
+      err.message ||
+      "Too many concurrent ingestion jobs right now. Please try again shortly."
+    );
   }
   if (status === 413) {
     return `File exceeds the ${MAX_DOCUMENT_UPLOAD_MB} MB upload limit.`;

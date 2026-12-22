@@ -63,7 +63,8 @@ describe("error mappers", () => {
   });
 
   it("maps ingest status codes (409, 429, 413, 422, 503)", () => {
-    expect(formatIngestError({ status: 429 })).toContain("already in progress");
+    expect(formatIngestError({ status: 429 })).toContain("Too many concurrent ingestion jobs");
+    expect(formatIngestError({ status: 429 })).not.toContain("Wait for it to finish");
     expect(formatIngestError({ status: 413 })).toContain("10 MB");
     expect(formatIngestError({ status: 503 })).toContain("temporarily unavailable");
     expect(formatIngestError({ status: 409, message: "Duplicate repo" })).toContain("Duplicate repo");

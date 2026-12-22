@@ -120,4 +120,43 @@ describe("useSourcePolling / createSourcePoller", () => {
     expect(onReady).not.toHaveBeenCalled();
     expect(poller.getActiveCount()).toBe(0);
   });
+
+  it("polls multiple concurrent sources per tick and stops cleanly once all settle", async () => {
+    const pollFn = vi.fn(async (sid) => {
+      if (sid === "s1") return { status: "ready", progress: 100, stats: { chunks: 10 } };
+      if (sid === "s2") {
+        const calls = pollFn.mock.calls.filter(([id]) => id === "s2").length;
+        return calls >= 2
+          ? { status: "ready", progress: 100, stats: { chunks: 5 } }
+          : { status: "processing", progress: 55, stage: "embedding" };
+      }
+      return { status: "failed", progress: 20, error: "Bad URL" };
+    });
+    const onStatus = vi.fn();
+    const onReady = vi.fn();
+
+    const poller = createSourcePoller({
+      sourceIds: ["s1", "s2", "s3"],
+      pollFn,
+      onStatus,
+      onReady,
+    });
+
+    poller.start();
+    // First 2s tick polls all 3 sources; s1 (ready) & s3 (failed) drop off immediately
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(pollFn).toHaveBeenCalledTimes(3);
+    expect(poller.getActiveCount()).toBe(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    // Second 2s tick polls only remaining s2 -> s2 reaches ready and active count hits 0
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(pollFn).toHaveBeenCalledTimes(4);
+    expect(poller.getActiveCount()).toBe(0);
+    expect(onReady).toHaveBeenCalledTimes(2);
+
+    // Further ticks do nothing once settled
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(pollFn).toHaveBeenCalledTimes(4);
+  });
 });
