@@ -81,7 +81,7 @@ python run.py
 - `GET /api/v1/notebooks/{notebook_id}/sources` — list notebook sources
 - `POST /api/v1/notebooks/{notebook_id}/sources/repo` — queue async GitHub repo clone + indexing (`202`)
 - `POST /api/v1/notebooks/{notebook_id}/sources/document` — queue async document (PDF, DOCX, TXT, MD) indexing (`202`)
-- `GET /api/v1/sources/{source_id}/status` — poll ingestion progress/status/error
+- `GET /api/v1/sources/{source_id}/status` — poll ingestion `status`, `progress`, `stage` (`queued`/`cloning`/`parsing`/`embedding`/`saving`), `queued_position`, and `error`
 - `GET /api/v1/sources/{source_id}/file?path=...` — fetch indexed source/file content for the citation viewer
 - `PATCH /api/v1/sources/{source_id}`, `DELETE /api/v1/sources/{source_id}` — toggle enabled or delete source + chunks
 - `GET /api/v1/notebooks/{notebook_id}/messages`, `POST /api/v1/notebooks/{notebook_id}/messages`, `POST /api/v1/notebooks/{notebook_id}/chat` — chat history & grounded multi-source Q&A with verified citations
@@ -110,9 +110,9 @@ app/
     file_filter.py           - Noise & binary filtering
     ast_parser.py            - Python AST parsing (functions/classes)
     document_loader.py       - PDF (pypdf), DOCX (python-docx), TXT, MD extraction + magic-byte validation
-    chunker.py               - Code & document chunking with line/page metadata
-    embeddings.py            - sentence-transformers all-mpnet-base-v2 (768-dim singleton)
-    notebook_ingest.py       - Background source ingestion pipeline & quota enforcement
+    chunker.py               - Code & document chunking with dedupe/cap and line/page metadata
+    embeddings.py            - Local CPU/CUDA all-mpnet-base-v2 or Gemini gemini-embedding-001 (768-dim)
+    notebook_ingest.py       - Bounded thread-pool ingestion, fair embedding slices, batched DB inserts, job sweep/timeout
     retrieval.py             - pgvector semantic search + heuristics + diversity cap
     query_pipeline.py        - Grounded prompt assembly, llm.generate, citation containment check
     llm.py                   - Multi-provider abstraction (Ollama, Gemini, Groq) with fallback

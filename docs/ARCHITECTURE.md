@@ -5,12 +5,12 @@
 
 ---
 
-## 1. Current state (post-Day 4)
-- Unit of work = per-user **Notebooks** (`notebooks` table, `user_id` from Supabase JWT) containing multiple **Sources** (`github` repos or `document` files), indexed into Postgres + `pgvector` (`source_chunks`).
-- Backend routes: `/api/v1/me`, `/api/v1/notebooks`, `/api/v1/sources` (`ingest/repo`, `ingest/document`, `{source_id}/status`, `{source_id}/file`, `{source_id}` DELETE), `/api/v1/notebooks/{id}/chat`, `/api/v1/notebooks/{id}/notes`, plus `GET /api/llm/status`, `GET /health`, `GET /ready`. Legacy routes (`/api/ingest/*`, `/api/query`, `/api/documents/*`, `/api/repo/*`) and ChromaDB have been removed.
-- Services: `repo_clone.shallow_clone_to_path`, `file_filter`, `ast_parser`, `chunker`, `document_loader`, `embeddings (all-mpnet-base-v2)`, `notebook_ingest` (background indexing), `retrieval` (pgvector cosine + heuristics), `query_pipeline` (`answer_from_matches` → `llm.generate` → containment citation verification), `llm` (`ollama|gemini|groq` + fallback).
-- Frontend: Supabase GitHub OAuth (`/login`, `/auth/callback`), Next.js `proxy.js` protecting `/app/**`, `/app` notebooks dashboard, and `/app/notebooks/[id]` 3-pane workspace (Sources + polling, Chat Q&A + clickable citations + `CitationDrawer`, Studio notes). Legacy routes (`/legacy`, `/chat`, `/processing`, `/explorer`, `/architecture`, `/pr-review`) and `localStorage` chat history have been removed.
-- CORS uses configurable `CORS_ORIGINS` (`http://localhost:3000` default). Ingestion runs asynchronously in background tasks with per-source status polling.
+## 1. Current state (post-Day 5)
+- Unit of work = per-user **Notebooks** (`notebooks` table, `user_id` from Supabase JWT) containing multiple **Sources** (`github` repos or `document` files), indexed into Postgres + `pgvector` (`chunks` / `source_files`).
+- Backend routes: `/api/v1/me`, `/api/v1/notebooks`, `/api/v1/sources` (`ingest/repo`, `ingest/document`, `{source_id}/status` with `stage` and `queued_position`, `{source_id}/file`, `{source_id}` DELETE), `/api/v1/notebooks/{id}/chat`, `/api/v1/notebooks/{id}/notes`, plus `GET /api/llm/status`, `GET /health`, `GET /ready`.
+- Services: `repo_clone.shallow_clone_to_path`, `file_filter` (skips vendor/minified/generated/lock/data/oversized files), `ast_parser`, `chunker` (with `dedupe_and_cap_chunks`), `document_loader`, `embeddings` (`local` CPU/CUDA with `EMBEDDING_DEVICE=auto|cpu|cuda` & `max_seq_length=256` length-bucketing, or optional `gemini` `gemini-embedding-001` at 768 dims), `notebook_ingest` (bounded `INGEST_MAX_CONCURRENCY=2` thread pool, fair serialized embedding slices, batched DB bulk inserts, startup sweep & stale-job timeout), `retrieval` (pgvector cosine + mismatched-model skip/guard + heuristics), `query_pipeline`, `llm` (`ollama|gemini|groq` + fallback).
+- Frontend: Supabase GitHub OAuth (`/login`, `/auth/callback`), Next.js `proxy.js` protecting `/app/**`, `/app` notebooks dashboard, and `/app/notebooks/[id]` 3-pane workspace (concurrent Sources + parallel `useSourcePolling` + `Queued` / `Processing (stage, %)` chips, Chat Q&A + clickable citations + `CitationDrawer`, Studio notes).
+- CORS uses configurable `CORS_ORIGINS` (`http://localhost:3000` default). Ingestion runs concurrently in a bounded background worker pool up to `MAX_ACTIVE_JOBS_PER_USER=5`.
 
 ## 2. Target concept
 ```
