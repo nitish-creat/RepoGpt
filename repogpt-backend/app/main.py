@@ -12,6 +12,7 @@ from app.db.session import check_db_connection, validate_db_startup
 from app.routers import llm_status
 from app.services.embeddings import warmup_embeddings
 from app.services.llm import validate_llm_startup
+from app.services.notebook_ingest import sweep_interrupted_jobs
 
 
 @asynccontextmanager
@@ -19,6 +20,9 @@ async def lifespan(app: FastAPI):
     # Perform startup validation (logs warnings for missing keys/DB without crashing)
     validate_llm_startup()
     validate_db_startup()
+    # Mark jobs orphaned by a previous server process as failed cleanly
+    if settings.is_database_configured and not os.environ.get("PYTEST_CURRENT_TEST"):
+        sweep_interrupted_jobs()
     # Warm up local embeddings in the background when running the live server
     if not os.environ.get("PYTEST_CURRENT_TEST"):
         threading.Thread(target=warmup_embeddings, daemon=True).start()

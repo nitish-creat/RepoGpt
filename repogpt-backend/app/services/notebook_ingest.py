@@ -1,29 +1,38 @@
 """
-DB-backed async ingestion pipeline for notebook sources (repos and documents).
+DB-backed parallel ingestion pipeline for notebook sources (repos and documents).
 
-Reuses the existing cloning, filtering, AST parsing, chunking, document loading,
-and embedding services, writing results into PostgreSQL/pgvector (`sources`,
-`source_files`, `chunks`, `jobs`) while keeping temporary files isolated and
-always cleaned up.
+Runs jobs through a bounded global ThreadPoolExecutor (`INGEST_MAX_CONCURRENCY`),
+queues overflow cleanly in `pending` state, serializes local/API embedding
+calls in fair macro-batches through `embeddings.embed_batch`, deduplicates/caps
+chunks cleanly, and writes files + chunks via batched bulk DB inserts.
 """
 
+from concurrent.futures import Future, ThreadPoolExecutor
+import contextlib
+from datetime import datetime, timedelta, timezone
 import logging
 import os
+from pathlib import Path, PurePosixPath
 import re
 import tempfile
-import uuid
-from pathlib import Path, PurePosixPath
+import threading
+import time
 from typing import Callable, Optional
 from urllib.parse import urlsplit
+import uuid
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.models import ChunkRecord, Job, Source, SourceFile
-from app.services.chunker import Chunk, chunk_document, chunk_repo
+from app.services.chunker import Chunk, chunk_document, chunk_repo, dedupe_and_cap_chunks
 from app.services.document_loader import DocumentProcessingError, load_document
-from app.services.embeddings import embed_batch
+from app.services.embeddings import (
+    EmbeddingProviderError,
+    embed_batch,
+    get_active_embedding_model_name,
+)
 from app.services.file_filter import get_source_files
 from app.services.repo_clone import RepoCloneError, _safe_rmtree, shallow_clone_to_path
 
@@ -31,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 _GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+
+INTERRUPTED_ERROR_MSG = "Interrupted by server restart — remove and re-add"
+TIMEOUT_ERROR_MSG = "Ingestion timed out and the job slot was freed."
 
 _EXT_LANGUAGE_MAP = {
     ".py": "python",
@@ -79,8 +91,154 @@ class IngestLimitError(Exception):
     """Raised when a repository or file violates size or count limits."""
 
 
+class IngestTimeoutError(Exception):
+    """Raised when an ingestion job exceeds INGEST_JOB_TIMEOUT_SECONDS."""
+
+
 class UnsafeSourcePathError(ValueError):
     """Raised when a requested source file path attempts directory traversal."""
+
+
+class _SourceDeletedDuringIngest(Exception):
+    """Internal control-flow signal when a user deletes a source mid-ingest."""
+
+
+# ---------------------------------------------------------------------------
+# Process-local bounded worker pool, queue ordering, and live stage registry
+# ---------------------------------------------------------------------------
+
+_pool_lock = threading.Lock()
+_state_lock = threading.Lock()
+_sqlite_lock = threading.Lock()
+
+_executor: Optional[ThreadPoolExecutor] = None
+_executor_workers: Optional[int] = None
+
+_owned_job_ids: set[uuid.UUID] = set()
+_owned_source_ids: set[uuid.UUID] = set()
+_waiting_queue: list[uuid.UUID] = []
+_live_stages: dict[uuid.UUID, str] = {}
+_active_started_at: dict[uuid.UUID, float] = {}
+
+
+def _get_executor() -> ThreadPoolExecutor:
+    global _executor, _executor_workers
+    target = max(1, int(settings.ingest_max_concurrency))
+    with _pool_lock:
+        if _executor is None or _executor_workers != target:
+            old = _executor
+            _executor = ThreadPoolExecutor(
+                max_workers=target,
+                thread_name_prefix="repogpt-ingest",
+            )
+            _executor_workers = target
+            if old is not None:
+                old.shutdown(wait=False)
+        return _executor
+
+
+def _reset_ingest_coordinator() -> None:
+    """Test helper that shuts down the pool cleanly and clears tracking state."""
+    global _executor, _executor_workers
+    with _pool_lock:
+        old = _executor
+        _executor = None
+        _executor_workers = None
+    if old is not None:
+        old.shutdown(wait=True)
+    with _state_lock:
+        _owned_job_ids.clear()
+        _owned_source_ids.clear()
+        _waiting_queue.clear()
+        _live_stages.clear()
+        _active_started_at.clear()
+
+
+def _register_queued_job(source_id: uuid.UUID, job_id: uuid.UUID) -> None:
+    with _state_lock:
+        _owned_job_ids.add(job_id)
+        _owned_source_ids.add(source_id)
+        if source_id not in _waiting_queue:
+            _waiting_queue.append(source_id)
+        _live_stages[source_id] = "queued"
+
+
+def _mark_worker_started(source_id: uuid.UUID, initial_stage: str) -> None:
+    with _state_lock:
+        if source_id in _waiting_queue:
+            _waiting_queue.remove(source_id)
+        _live_stages[source_id] = initial_stage
+        _active_started_at[source_id] = time.monotonic()
+
+
+def _clear_runtime_job(source_id: uuid.UUID, job_id: Optional[uuid.UUID] = None) -> None:
+    with _state_lock:
+        if source_id in _waiting_queue:
+            _waiting_queue.remove(source_id)
+        _live_stages.pop(source_id, None)
+        _active_started_at.pop(source_id, None)
+        _owned_source_ids.discard(source_id)
+        if job_id is not None:
+            _owned_job_ids.discard(job_id)
+
+
+def clear_source_runtime(source_id: uuid.UUID) -> None:
+    """Removes a deleted/cancelled source cleanly from runtime queue and stage maps."""
+    _clear_runtime_job(source_id)
+
+
+def get_source_runtime_state(
+    source_id: uuid.UUID,
+    db_status: str,
+    db_stats: Optional[dict] = None,
+) -> tuple[Optional[str], Optional[int]]:
+    """
+    Returns (stage, queued_position) for an active source without failing if
+    the status came from another process or pre-seeded DB state.
+    """
+    if db_status in ("ready", "failed"):
+        return None, None
+
+    with _state_lock:
+        stage = _live_stages.get(source_id)
+        try:
+            queued_pos: Optional[int] = _waiting_queue.index(source_id) + 1
+        except ValueError:
+            queued_pos = None
+
+    if stage is None and isinstance(db_stats, dict):
+        raw_stage = db_stats.get("_stage")
+        if raw_stage:
+            stage = str(raw_stage)
+
+    if stage is None and db_status == "pending":
+        stage = "queued"
+
+    return stage, queued_pos
+
+
+def _check_job_timeout(source_id: uuid.UUID) -> None:
+    timeout = int(getattr(settings, "ingest_job_timeout_seconds", 1800) or 0)
+    if timeout <= 0:
+        return
+    with _state_lock:
+        started = _active_started_at.get(source_id)
+    if started is not None and (time.monotonic() - started) > timeout:
+        raise IngestTimeoutError(TIMEOUT_ERROR_MSG)
+
+
+@contextlib.contextmanager
+def _db_write_lock(db: Session):
+    """
+    SQLite in-memory tests share one StaticPool connection across threads.
+    Serialize writes ONLY on SQLite; PostgreSQL runs lock-free across pooled sessions.
+    """
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "sqlite":
+        with _sqlite_lock:
+            yield
+    else:
+        yield
 
 
 def validate_github_url(raw_url: str) -> tuple[str, str]:
@@ -160,26 +318,49 @@ def _update_progress(
     source_status: Optional[str] = None,
     job_status: Optional[str] = None,
     progress: Optional[int] = None,
+    stage: Optional[str] = None,
     error: Optional[str] = None,
     stats: Optional[dict] = None,
-) -> None:
-    src = db.get(Source, source_id)
-    job = db.get(Job, job_id)
-    if src is not None:
+    embedding_model: Optional[str] = None,
+) -> bool:
+    if stage is not None:
+        with _state_lock:
+            if source_id in _waiting_queue and stage != "queued":
+                _waiting_queue.remove(source_id)
+            _live_stages[source_id] = stage
+
+    with _db_write_lock(db):
+        src = db.get(Source, source_id)
+        if src is None:
+            return False
+        job = db.get(Job, job_id)
+
         if source_status is not None:
             src.status = source_status
         if error is not None or source_status == "ready":
             src.error = error
-        if stats is not None:
-            src.stats = stats
-    if job is not None:
-        if job_status is not None:
-            job.status = job_status
-        if progress is not None:
-            job.progress = progress
-        if error is not None or job_status == "ready":
-            job.error = error
-    db.commit()
+        if embedding_model is not None:
+            src.embedding_model = embedding_model
+
+        final_status = source_status or src.status
+        next_stats = dict(stats if stats is not None else (src.stats or {}))
+        if final_status in ("ready", "failed"):
+            next_stats.pop("_stage", None)
+        elif stage is not None:
+            next_stats["_stage"] = stage
+        src.stats = next_stats
+
+        if job is not None:
+            if job_status is not None:
+                job.status = job_status
+            if progress is not None:
+                job.progress = progress
+            if error is not None or job_status == "ready":
+                job.error = error
+            job.updated_at = datetime.now(timezone.utc)
+
+        db.commit()
+        return True
 
 
 def _measure_repo_bytes(repo_root: Path) -> int:
@@ -196,42 +377,107 @@ def _measure_repo_bytes(repo_root: Path) -> int:
     return total
 
 
+def _bulk_insert_objects(db: Session, objects: list) -> None:
+    if not objects:
+        return
+    with _db_write_lock(db):
+        db.bulk_save_objects(objects)
+        db.commit()
+
+
 def _embed_and_store_chunks(
     db: Session,
     *,
     source_id: uuid.UUID,
+    job_id: uuid.UUID,
     notebook_id: uuid.UUID,
     user_id: uuid.UUID,
     chunks: list[Chunk],
     source_files_rows: list[SourceFile],
+    timings_ms: Optional[dict[str, float]] = None,
 ) -> int:
     """
-    Computes batch embeddings using the existing number-friendly prefix,
-    guards the embedding dimension (768), clears any prior rows for retry
-    idempotency, and persists source_files + chunks in PostgreSQL/SQLite.
+    Computes batch embeddings in fair macro-batches through the shared embedding
+    lock, stamps the actual embedding_model used, guards vector dimension (768),
+    and writes source_files + chunks in batched bulk DB transactions.
     """
-    vectors: list[list[float]] = []
-    if chunks:
+    active_model = get_active_embedding_model_name()
+    expected_dim = settings.embedding_dimension
+
+    if not _update_progress(
+        db,
+        source_id,
+        job_id,
+        stage="embedding",
+        progress=50,
+        embedding_model=active_model,
+    ):
+        raise _SourceDeletedDuringIngest()
+
+    t_embed0 = time.perf_counter()
+    total_chunks = len(chunks)
+    vectors: list[list[float]] = [[] for _ in range(total_chunks)]
+    if total_chunks > 0:
         texts_for_embedding = [f"{c.file_path}\n{c.name}\n\n{c.text}" for c in chunks]
-        vectors = embed_batch(texts_for_embedding)
-        if len(vectors) != len(chunks):
-            raise RuntimeError("Embedding batch output count mismatch.")
-        expected_dim = settings.embedding_dimension
-        for vec in vectors:
-            if len(vec) != expected_dim:
-                raise RuntimeError(
-                    f"Embedding dimension mismatch: expected {expected_dim}, got {len(vec)}."
-                )
+        # Length-sort across the whole source so each macro-batch stays tightly
+        # bucketed by length, while still releasing the fair embedding lock per slice.
+        sorted_pairs = sorted(enumerate(texts_for_embedding), key=lambda item: len(item[1]))
+        if settings.embedding_provider == "gemini":
+            slice_size = max(1, min(int(settings.gemini_embedding_batch_size), 100))
+        else:
+            slice_size = max(1, int(settings.ingest_embed_slice_size))
 
-    # Retry idempotency: replace prior rows for this source atomically
-    db.execute(delete(ChunkRecord).where(ChunkRecord.source_id == source_id))
-    db.execute(delete(SourceFile).where(SourceFile.source_id == source_id))
+        for start in range(0, total_chunks, slice_size):
+            _check_job_timeout(source_id)
+            slice_pairs = sorted_pairs[start : start + slice_size]
+            batch_texts = [t for _, t in slice_pairs]
+            batch_vectors = embed_batch(batch_texts)
+            if len(batch_vectors) != len(batch_texts):
+                raise RuntimeError("Embedding batch output count mismatch.")
+            for (orig_idx, _), vec in zip(slice_pairs, batch_vectors):
+                if len(vec) != expected_dim:
+                    raise RuntimeError(
+                        f"Embedding dimension mismatch: expected {expected_dim}, got {len(vec)}."
+                    )
+                vectors[orig_idx] = vec
 
-    if source_files_rows:
-        db.add_all(source_files_rows)
+            frac = min(1.0, (start + len(batch_texts)) / total_chunks)
+            pct = 50 + int(frac * 34)
+            if not _update_progress(db, source_id, job_id, stage="embedding", progress=pct):
+                raise _SourceDeletedDuringIngest()
+
+    t_embed_ms = round((time.perf_counter() - t_embed0) * 1000, 1)
+
+    t_db0 = time.perf_counter()
+    if not _update_progress(db, source_id, job_id, stage="saving", progress=86):
+        raise _SourceDeletedDuringIngest()
+
+    # Clear prior rows atomically for retry idempotency
+    with _db_write_lock(db):
+        if db.get(Source, source_id) is None:
+            raise _SourceDeletedDuringIngest()
+        db.execute(delete(ChunkRecord).where(ChunkRecord.source_id == source_id))
+        db.execute(delete(SourceFile).where(SourceFile.source_id == source_id))
+        db.commit()
+
+    batch_size = max(1, int(getattr(settings, "db_insert_batch_size", 200) or 200))
+    now = datetime.now(timezone.utc)
+
+    for sf in source_files_rows:
+        if sf.id is None:
+            sf.id = uuid.uuid4()
+        if sf.created_at is None:
+            sf.created_at = now
+        if sf.updated_at is None:
+            sf.updated_at = now
+
+    for start in range(0, len(source_files_rows), batch_size):
+        _check_job_timeout(source_id)
+        _bulk_insert_objects(db, source_files_rows[start : start + batch_size])
 
     chunk_rows = [
         ChunkRecord(
+            id=uuid.uuid4(),
             source_id=source_id,
             notebook_id=notebook_id,
             user_id=user_id,
@@ -244,19 +490,37 @@ def _embed_and_store_chunks(
             text=c.text.replace("\x00", ""),
             chunk_metadata=dict(c.metadata or {}),
             embedding=vectors[i],
+            created_at=now,
+            updated_at=now,
         )
         for i, c in enumerate(chunks)
     ]
-    if chunk_rows:
-        db.add_all(chunk_rows)
 
-    return len(chunk_rows)
+    total_rows = len(chunk_rows)
+    if total_rows > 0:
+        for start in range(0, total_rows, batch_size):
+            _check_job_timeout(source_id)
+            _bulk_insert_objects(db, chunk_rows[start : start + batch_size])
+            frac = min(1.0, (start + batch_size) / total_rows)
+            pct = 88 + int(frac * 10)
+            if not _update_progress(db, source_id, job_id, stage="saving", progress=pct):
+                raise _SourceDeletedDuringIngest()
+
+    t_db_ms = round((time.perf_counter() - t_db0) * 1000, 1)
+    if timings_ms is not None:
+        timings_ms["embed"] = t_embed_ms
+        timings_ms["db_insert"] = t_db_ms
+
+    return total_rows
 
 
 def _safe_error_message(exc: Exception, default_msg: str) -> str:
     if isinstance(exc, RepoCloneError):
         return "Could not clone GitHub repository. Verify it exists and is public."
-    if isinstance(exc, (IngestLimitError, DocumentProcessingError)):
+    if isinstance(
+        exc,
+        (IngestLimitError, IngestTimeoutError, DocumentProcessingError, EmbeddingProviderError),
+    ):
         return str(exc)
     return default_msg
 
@@ -272,34 +536,35 @@ def create_source_and_job(
     job_kind: str,
     content_hash: Optional[str] = None,
 ) -> tuple[Source, Job]:
-    src = Source(
-        notebook_id=notebook_id,
-        user_id=user_id,
-        type=source_type,
-        title=title,
-        origin=origin,
-        status="pending",
-        enabled=True,
-        stats={},
-        embedding_model=settings.embedding_model,
-        content_hash=content_hash,
-    )
-    db.add(src)
-    db.flush()
+    with _db_write_lock(db):
+        src = Source(
+            notebook_id=notebook_id,
+            user_id=user_id,
+            type=source_type,
+            title=title,
+            origin=origin,
+            status="pending",
+            enabled=True,
+            stats={"_stage": "queued"},
+            embedding_model=get_active_embedding_model_name(),
+            content_hash=content_hash,
+        )
+        db.add(src)
+        db.flush()
 
-    job = Job(
-        notebook_id=notebook_id,
-        source_id=src.id,
-        user_id=user_id,
-        kind=job_kind,
-        status="pending",
-        progress=0,
-    )
-    db.add(job)
-    db.commit()
-    db.refresh(src)
-    db.refresh(job)
-    return src, job
+        job = Job(
+            notebook_id=notebook_id,
+            source_id=src.id,
+            user_id=user_id,
+            kind=job_kind,
+            status="pending",
+            progress=0,
+        )
+        db.add(job)
+        db.commit()
+        db.refresh(src)
+        db.refresh(job)
+        return src, job
 
 
 def run_repo_ingest_job(
@@ -312,9 +577,9 @@ def run_repo_ingest_job(
     session_factory: Optional[Callable[[], Session]] = None,
 ) -> None:
     """
-    Executes the full repo ingestion pipeline for one Source in the background:
-    shallow clone to temp dir -> size/count checks -> AST parse & chunk ->
-    batch embed -> persist source_files + chunks -> delete temp dir.
+    Executes the full repo ingestion pipeline for one Source in a worker thread:
+    shallow clone to unique temp dir -> size/count checks -> filter -> AST parse & chunk
+    -> dedupe/cap -> fair batched embeddings -> batched DB insert -> cleanup temp dir.
     """
     from app.db.session import SessionLocal
 
@@ -322,19 +587,29 @@ def run_repo_ingest_job(
     temp_dir = Path(tempfile.mkdtemp(prefix=f"repogpt_src_{source_id}_"))
     clone_dir = temp_dir / "repo"
     db = make_session()
+    timings_ms: dict[str, float] = {}
+    t_total0 = time.perf_counter()
 
+    _mark_worker_started(source_id, "cloning")
     try:
-        _update_progress(
+        if not _update_progress(
             db,
             source_id,
             job_id,
             source_status="processing",
             job_status="processing",
+            stage="cloning",
             progress=10,
-        )
+        ):
+            return
 
+        t0 = time.perf_counter()
         shallow_clone_to_path(github_url, clone_dir)
-        _update_progress(db, source_id, job_id, progress=30)
+        timings_ms["clone"] = round((time.perf_counter() - t0) * 1000, 1)
+        _check_job_timeout(source_id)
+
+        if not _update_progress(db, source_id, job_id, stage="parsing", progress=25):
+            return
 
         max_repo_bytes = settings.max_repo_mb * 1024 * 1024
         repo_bytes = _measure_repo_bytes(clone_dir)
@@ -343,12 +618,16 @@ def run_repo_ingest_job(
                 f"Repository exceeds {settings.max_repo_mb} MB size limit."
             )
 
+        t0 = time.perf_counter()
         kept_files = get_source_files(str(clone_dir))
+        timings_ms["filter"] = round((time.perf_counter() - t0) * 1000, 1)
+
         if len(kept_files) > settings.max_repo_files:
             raise IngestLimitError(
                 f"Repository exceeds {settings.max_repo_files} text files limit."
             )
 
+        t0 = time.perf_counter()
         source_files_rows: list[SourceFile] = []
         for f_info in kept_files:
             fpath = Path(f_info["path"])
@@ -375,20 +654,38 @@ def run_repo_ingest_job(
                     content=text_content,
                 )
             )
+        timings_ms["file_store"] = round((time.perf_counter() - t0) * 1000, 1)
+        _check_job_timeout(source_id)
 
-        chunks = chunk_repo(str(clone_dir))
-        _update_progress(db, source_id, job_id, progress=60)
+        t0 = time.perf_counter()
+        raw_chunks = chunk_repo(str(clone_dir))
+        chunks, chunk_meta = dedupe_and_cap_chunks(
+            raw_chunks,
+            max_chunks=settings.max_chunks_per_source,
+        )
+        timings_ms["parse_chunk"] = round((time.perf_counter() - t0) * 1000, 1)
+
+        if not _update_progress(db, source_id, job_id, stage="parsing", progress=45):
+            return
 
         chunks_stored = _embed_and_store_chunks(
             db,
             source_id=source_id,
+            job_id=job_id,
             notebook_id=notebook_id,
             user_id=user_id,
             chunks=chunks,
             source_files_rows=source_files_rows,
+            timings_ms=timings_ms,
         )
-        _update_progress(db, source_id, job_id, progress=90)
 
+        timings_ms["total"] = round((time.perf_counter() - t_total0) * 1000, 1)
+        final_stats: dict = {
+            "files": len(source_files_rows),
+            "chunks": chunks_stored,
+            "timings_ms": timings_ms,
+            **chunk_meta,
+        }
         _update_progress(
             db,
             source_id,
@@ -397,8 +694,11 @@ def run_repo_ingest_job(
             job_status="ready",
             progress=100,
             error=None,
-            stats={"files": len(source_files_rows), "chunks": chunks_stored},
+            stats=final_stats,
         )
+    except _SourceDeletedDuringIngest:
+        db.rollback()
+        logger.info("Repo ingest aborted cleanly because source_id=%s was deleted.", source_id)
     except Exception as exc:
         db.rollback()
         logger.exception("Repo ingest failed for source_id=%s", source_id)
@@ -412,6 +712,7 @@ def run_repo_ingest_job(
             error=safe_msg,
         )
     finally:
+        _clear_runtime_job(source_id, job_id)
         _safe_rmtree(temp_dir)
         db.close()
 
@@ -429,7 +730,7 @@ def run_document_ingest_job(
 ) -> None:
     """
     Extracts text units from a pre-validated temp upload, chunks by page/section,
-    batch embeds, stores extracted text in source_files + chunks in DB, and always
+    dedupes/caps, batch embeds via fair lock, stores in DB in batches, and always
     deletes the temporary directory.
     """
     from app.db.session import SessionLocal
@@ -438,22 +739,37 @@ def run_document_ingest_job(
     temp_path = Path(temp_dir)
     disk_file = temp_path / f"content{ext}"
     db = make_session()
+    timings_ms: dict[str, float] = {}
+    t_total0 = time.perf_counter()
 
+    _mark_worker_started(source_id, "parsing")
     try:
-        _update_progress(
+        if not _update_progress(
             db,
             source_id,
             job_id,
             source_status="processing",
             job_status="processing",
+            stage="parsing",
             progress=15,
-        )
+        ):
+            return
 
+        t0 = time.perf_counter()
         units = load_document(disk_file, ext)
-        _update_progress(db, source_id, job_id, progress=45)
+        _check_job_timeout(source_id)
+        if not _update_progress(db, source_id, job_id, stage="parsing", progress=35):
+            return
 
-        chunks = chunk_document(units, display_name)
-        _update_progress(db, source_id, job_id, progress=65)
+        raw_chunks = chunk_document(units, display_name)
+        chunks, chunk_meta = dedupe_and_cap_chunks(
+            raw_chunks,
+            max_chunks=settings.max_chunks_per_source,
+        )
+        timings_ms["parse_chunk"] = round((time.perf_counter() - t0) * 1000, 1)
+
+        if not _update_progress(db, source_id, job_id, stage="parsing", progress=45):
+            return
 
         unit_label = "Page" if ext == ".pdf" else "Section"
         full_extracted_text = "\n\n".join(
@@ -479,12 +795,22 @@ def run_document_ingest_job(
         chunks_stored = _embed_and_store_chunks(
             db,
             source_id=source_id,
+            job_id=job_id,
             notebook_id=notebook_id,
             user_id=user_id,
             chunks=chunks,
             source_files_rows=source_files_rows,
+            timings_ms=timings_ms,
         )
 
+        timings_ms["total"] = round((time.perf_counter() - t_total0) * 1000, 1)
+        final_stats: dict = {
+            "pages": len(units),
+            "files": 1,
+            "chunks": chunks_stored,
+            "timings_ms": timings_ms,
+            **chunk_meta,
+        }
         _update_progress(
             db,
             source_id,
@@ -493,8 +819,11 @@ def run_document_ingest_job(
             job_status="ready",
             progress=100,
             error=None,
-            stats={"pages": len(units), "files": 1, "chunks": chunks_stored},
+            stats=final_stats,
         )
+    except _SourceDeletedDuringIngest:
+        db.rollback()
+        logger.info("Document ingest aborted cleanly because source_id=%s was deleted.", source_id)
     except Exception as exc:
         db.rollback()
         logger.exception("Document ingest failed for source_id=%s", source_id)
@@ -508,5 +837,179 @@ def run_document_ingest_job(
             error=safe_msg,
         )
     finally:
+        _clear_runtime_job(source_id, job_id)
         _safe_rmtree(temp_path)
         db.close()
+
+
+def wait_for_ingest_future(future: Future) -> None:
+    """
+    Waits for a queued executor future inside FastAPI BackgroundTasks (so HTTP 202
+    flushes immediately in live uvicorn, while TestClient sees settled results).
+    """
+    try:
+        future.result()
+    except Exception as exc:
+        logger.warning("Background ingest task exited with exception: %s", exc)
+
+
+def enqueue_repo_ingest_job(
+    *,
+    source_id: uuid.UUID,
+    job_id: uuid.UUID,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    github_url: str,
+    session_factory: Optional[Callable[[], Session]] = None,
+) -> Future:
+    _register_queued_job(source_id, job_id)
+    executor = _get_executor()
+    return executor.submit(
+        run_repo_ingest_job,
+        source_id=source_id,
+        job_id=job_id,
+        user_id=user_id,
+        notebook_id=notebook_id,
+        github_url=github_url,
+        session_factory=session_factory,
+    )
+
+
+def enqueue_document_ingest_job(
+    *,
+    source_id: uuid.UUID,
+    job_id: uuid.UUID,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    temp_dir: str,
+    ext: str,
+    display_name: str,
+    session_factory: Optional[Callable[[], Session]] = None,
+) -> Future:
+    _register_queued_job(source_id, job_id)
+    executor = _get_executor()
+    return executor.submit(
+        run_document_ingest_job,
+        source_id=source_id,
+        job_id=job_id,
+        user_id=user_id,
+        notebook_id=notebook_id,
+        temp_dir=temp_dir,
+        ext=ext,
+        display_name=display_name,
+        session_factory=session_factory,
+    )
+
+
+def sweep_interrupted_jobs(
+    session_factory: Optional[Callable[[], Session]] = None,
+) -> int:
+    """
+    Marks jobs/sources left in pending/processing from a previous server process as failed.
+    Never touches jobs queued or owned by the currently running process.
+    """
+    from app.db.session import SessionLocal
+
+    make_session = session_factory or SessionLocal
+    swept = 0
+    try:
+        db = make_session()
+    except Exception as exc:
+        logger.warning("Startup sweep skipped (DB unavailable): %s", exc)
+        return 0
+
+    try:
+        with _state_lock:
+            owned_jobs = set(_owned_job_ids)
+            owned_sources = set(_owned_source_ids)
+
+        with _db_write_lock(db):
+            stale_jobs = list(
+                db.scalars(
+                    select(Job).where(Job.status.in_(("pending", "processing")))
+                ).all()
+            )
+            for job in stale_jobs:
+                if job.id in owned_jobs or job.source_id in owned_sources:
+                    continue
+                job.status = "failed"
+                job.error = INTERRUPTED_ERROR_MSG
+                swept += 1
+
+            stale_sources = list(
+                db.scalars(
+                    select(Source).where(Source.status.in_(("pending", "processing")))
+                ).all()
+            )
+            for src in stale_sources:
+                if src.id in owned_sources:
+                    continue
+                src.status = "failed"
+                src.error = INTERRUPTED_ERROR_MSG
+                next_stats = dict(src.stats or {})
+                next_stats.pop("_stage", None)
+                src.stats = next_stats
+
+            if swept or stale_sources:
+                db.commit()
+                logger.warning(
+                    "Marked %d interrupted ingestion job(s) from prior process as failed.",
+                    swept,
+                )
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Startup sweep of interrupted jobs failed: %s", exc)
+    finally:
+        db.close()
+
+    return swept
+
+
+def fail_stale_jobs(
+    db: Session,
+    *,
+    timeout_seconds: Optional[int] = None,
+) -> int:
+    """
+    Marks runaway jobs older than INGEST_JOB_TIMEOUT_SECONDS as failed and frees
+    user active-job slots cleanly.
+    """
+    timeout = int(
+        timeout_seconds
+        if timeout_seconds is not None
+        else getattr(settings, "ingest_job_timeout_seconds", 1800)
+    )
+    if timeout <= 0:
+        return 0
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=timeout)
+    expired = 0
+
+    with _db_write_lock(db):
+        active_jobs = list(
+            db.scalars(
+                select(Job).where(Job.status.in_(("pending", "processing")))
+            ).all()
+        )
+        for job in active_jobs:
+            created = job.created_at
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created < cutoff:
+                job.status = "failed"
+                job.error = TIMEOUT_ERROR_MSG
+                src = db.get(Source, job.source_id)
+                if src is not None and src.status in ("pending", "processing"):
+                    src.status = "failed"
+                    src.error = TIMEOUT_ERROR_MSG
+                    next_stats = dict(src.stats or {})
+                    next_stats.pop("_stage", None)
+                    src.stats = next_stats
+                _clear_runtime_job(job.source_id, job.id)
+                expired += 1
+
+        if expired:
+            db.commit()
+
+    return expired

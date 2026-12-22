@@ -91,6 +91,21 @@ def get_latest_job_for_source(
     return db.scalar(stmt)
 
 
+def get_latest_jobs_for_notebook(
+    db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID
+) -> dict[uuid.UUID, Job]:
+    stmt = (
+        select(Job)
+        .where(Job.notebook_id == notebook_id, Job.user_id == user_id)
+        .order_by(Job.created_at.desc())
+    )
+    latest: dict[uuid.UUID, Job] = {}
+    for job in db.scalars(stmt).all():
+        if job.source_id not in latest:
+            latest[job.source_id] = job
+    return latest
+
+
 def get_source_file(
     db: Session, user_id: uuid.UUID, source_id: uuid.UUID, normalized_path: str
 ) -> Optional[SourceFile]:

@@ -79,6 +79,9 @@ class SourceResponse(BaseModel):
     stats: dict[str, Any]
     embedding_model: str
     content_hash: Optional[str]
+    progress: int = 0
+    stage: Optional[str] = None
+    queued_position: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 
@@ -148,6 +151,8 @@ class IngestAcceptedResponse(BaseModel):
 class SourceStatusResponse(BaseModel):
     status: str
     progress: int
+    stage: Optional[str] = None
+    queued_position: Optional[int] = None
     error: Optional[str] = None
     stats: dict[str, Any] = Field(default_factory=dict)
 
