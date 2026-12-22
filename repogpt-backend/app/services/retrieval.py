@@ -8,6 +8,7 @@ per-source diversity cap (<=60% when >1 sources are enabled) plus embedding mode
 and dimension (768) guards.
 """
 
+import logging
 import math
 import re
 import uuid
@@ -19,7 +20,9 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.models import ChunkRecord, Source
 from app.db.repositories.sources import list_active_sources
-from app.services.embeddings import embed_text
+from app.services.embeddings import embed_text, get_active_embedding_model_name
+
+logger = logging.getLogger(__name__)
 
 _NUMBER_PATTERN = re.compile(r"\b\d{2,5}\b")
 _NUMBER_MATCH_BOOST = 0.5
@@ -289,12 +292,27 @@ def search(
     if not active_sources:
         return []
 
-    expected_model = settings.embedding_model
+    expected_model = get_active_embedding_model_name()
+    matching_sources: list[Source] = []
+    mismatched_sources: list[Source] = []
     for src in active_sources:
         if src.embedding_model != expected_model:
+            mismatched_sources.append(src)
+        else:
+            matching_sources.append(src)
+
+    if mismatched_sources:
+        details = ", ".join(f"{s.title} ({s.embedding_model})" for s in mismatched_sources)
+        if not matching_sources:
             raise EmbeddingMismatchError(
-                f"Source '{src.title}' uses embedding model '{src.embedding_model}', expected '{expected_model}'."
+                f"Active source(s) [{details}] use a different embedding model; expected '{expected_model}'."
             )
+        logger.warning(
+            "Skipping source(s) [%s] during retrieval because active embedding model is '%s'.",
+            details,
+            expected_model,
+        )
+        active_sources = matching_sources
 
     query_vector = embed_text(query)
     if len(query_vector) != settings.embedding_dimension:

@@ -12,12 +12,27 @@ from pathlib import Path
 from app.core.config import settings
 
 
+_IGNORED_SUFFIXES = (
+    ".min.js",
+    ".min.css",
+    ".bundle.js",
+    ".chunk.js",
+    ".d.ts",
+    ".generated.ts",
+    ".generated.js",
+    ".g.dart",
+)
+
+
 def _is_ignored_dir(dir_name: str) -> bool:
     return dir_name in settings.ignore_dirs
 
 
 def _is_ignored_file(file_path: Path) -> bool:
+    lower_name = file_path.name.lower()
     if file_path.name in settings.ignore_files:
+        return True
+    if lower_name.endswith(_IGNORED_SUFFIXES):
         return True
     if file_path.suffix.lower() in settings.ignore_extensions:
         return True

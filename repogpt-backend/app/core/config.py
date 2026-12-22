@@ -117,17 +117,30 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 10
 
-    # Notebook ingestion & workspace limits (Day 3)
+    # Notebook ingestion & workspace limits (Day 3 + Day 5)
     max_sources_per_notebook: int = 5
-    max_active_jobs_per_user: int = 1
+    max_active_jobs_per_user: int = 5
+    ingest_max_concurrency: int = 2
+    ingest_job_timeout_seconds: int = 1800
+    ingest_embed_slice_size: int = 64
+    max_chunks_per_source: int = 2500
+    db_insert_batch_size: int = 200
     max_repo_mb: int = 50
     max_repo_files: int = 2000
     max_repo_file_bytes: int = 1_048_576
     embedding_dimension: int = 768
     daily_query_limit: int = 50
 
+    # Embedding configuration
     # Model default is strictly all-mpnet-base-v2. Changing this breaks existing vectors.
+    embedding_provider: Literal["local", "gemini"] = "local"
     embedding_model: str = "all-mpnet-base-v2"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_embedding_batch_size: int = 100
+    embedding_device: Literal["auto", "cpu", "cuda"] = "auto"
+    embedding_batch_size_cpu: int = 32
+    embedding_batch_size_gpu: int = 64
+    embedding_max_seq_length: int = 256
 
     # Caps how much retrieved text gets sent to the LLM per query.
     max_context_chars: int = 6000
@@ -146,11 +159,14 @@ class Settings(BaseSettings):
     ignore_dirs: set[str] = {
         ".git", "node_modules", "__pycache__", ".next", "dist", "build",
         "venv", ".venv", "env", ".idea", ".vscode", "target", "vendor",
-        ".pytest_cache", "coverage", ".turbo",
+        ".pytest_cache", "coverage", ".turbo", "out", "htmlcov",
+        ".mypy_cache", ".ruff_cache", "storybook-static", ".svelte-kit", ".nuxt",
     }
     ignore_files: set[str] = {
         ".env", ".env.local", "package-lock.json", "yarn.lock",
-        "pnpm-lock.yaml", "poetry.lock", ".DS_Store",
+        "pnpm-lock.yaml", "poetry.lock", "uv.lock", "Cargo.lock",
+        "composer.lock", "Gemfile.lock", "bun.lock", "bun.lockb",
+        ".eslintcache", ".DS_Store",
     }
     ignore_extensions: set[str] = {
         ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp",
@@ -158,7 +174,8 @@ class Settings(BaseSettings):
         ".zip", ".tar", ".gz", ".rar", ".7z",
         ".exe", ".dll", ".so", ".bin", ".pyc",
         ".woff", ".woff2", ".ttf", ".eot",
-        ".pdf", ".lock",
+        ".pdf", ".lock", ".map", ".csv", ".tsv", ".parquet", ".jsonl",
+        ".sqlite", ".db", ".pdb",
     }
     source_extensions: set[str] = {
         ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".cpp", ".c",
@@ -168,7 +185,7 @@ class Settings(BaseSettings):
         ".cs", ".vue", ".svelte", ".r", ".m", ".txt",
     }
 
-    max_file_size_kb: int = 500
+    max_file_size_kb: int = 250
 
     model_config = {
         "env_file": ".env",
