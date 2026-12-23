@@ -17,7 +17,9 @@ from app.auth import CurrentUser, get_current_user
 from app.core.config import settings
 from app.db.repositories import (
     count_active_jobs_for_user,
+    count_chunks_for_user,
     count_sources,
+    count_sources_for_user,
     delete_source,
     get_latest_job_for_source,
     get_latest_jobs_for_notebook,
@@ -55,6 +57,22 @@ def _check_ingest_quotas(db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Source limit reached (maximum {settings.max_sources_per_notebook} sources per notebook).",
+        )
+    if count_sources_for_user(db, user_id) >= settings.max_sources_per_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Account source quota reached (maximum {settings.max_sources_per_user} sources per user). "
+                "Delete unused sources to add more."
+            ),
+        )
+    if count_chunks_for_user(db, user_id) >= settings.max_chunks_per_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Account storage quota reached (maximum {settings.max_chunks_per_user} chunks per user). "
+                "Delete unused sources to free space."
+            ),
         )
     # Free expired/runaway jobs first so stale rows never block new uploads
     fail_stale_jobs(db)

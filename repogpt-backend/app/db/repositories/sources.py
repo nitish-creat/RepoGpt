@@ -4,7 +4,7 @@ from typing import Any, Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Job, Source, SourceFile
+from app.db.models import ChunkRecord, Job, Source, SourceFile
 from app.db.repositories.notebooks import get_notebook
 
 ACTIVE_JOB_STATUSES = ("pending", "processing")
@@ -47,6 +47,23 @@ def count_sources(db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID) -> in
         Source.notebook_id == notebook_id,
         Source.user_id == user_id,
     )
+    return int(db.scalar(stmt) or 0)
+
+
+def count_sources_for_user(db: Session, user_id: uuid.UUID) -> int:
+    stmt = select(func.count(Source.id)).where(Source.user_id == user_id)
+    return int(db.scalar(stmt) or 0)
+
+
+def count_chunks_for_user(
+    db: Session,
+    user_id: uuid.UUID,
+    *,
+    exclude_source_id: Optional[uuid.UUID] = None,
+) -> int:
+    stmt = select(func.count(ChunkRecord.id)).where(ChunkRecord.user_id == user_id)
+    if exclude_source_id is not None:
+        stmt = stmt.where(ChunkRecord.source_id != exclude_source_id)
     return int(db.scalar(stmt) or 0)
 
 

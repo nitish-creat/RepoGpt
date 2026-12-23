@@ -17,7 +17,7 @@ import re
 import uuid
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -295,11 +295,13 @@ def _apply_per_source_cap(
     top_k: int,
     num_enabled_sources: int,
     min_per_source: int = 0,
+    min_similarity: float = 0.0,
 ) -> list[dict[str, Any]]:
     """
     Caps each source to <= 60% of top_k results when multiple sources are enabled.
     When `min_per_source > 0`, reserves up to `min_per_source` top chunks for each
-    source present in `candidates` before filling remaining slots by similarity.
+    source whose best chunk meets `min_similarity` before filling remaining slots
+    by global similarity.
     """
     if num_enabled_sources <= 1 or len(candidates) <= 1:
         return candidates[:top_k]
@@ -318,10 +320,15 @@ def _apply_per_source_cap(
             by_source.setdefault(sid, []).append((idx, cand))
 
         for sid, items in by_source.items():
+            best_sim = float(items[0][1].get("similarity", 0.0))
+            if best_sim < min_similarity:
+                continue
             for idx, cand in items[:reserve_cap]:
                 if len(selected) >= top_k:
                     break
                 if counts.get(sid, 0) >= max_per_source:
+                    break
+                if float(cand.get("similarity", 0.0)) < min_similarity:
                     break
                 selected.append(cand)
                 selected_ids.add(idx)
@@ -540,6 +547,89 @@ def _vector_search_sqlite(
     return scored[:fetch_k]
 
 
+def _fetch_missing_source_chunks(
+    db: Session,
+    *,
+    dialect: str,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    missing_sources: list[Source],
+    query_vector: list[float],
+    per_source_k: int,
+) -> list[dict[str, Any]]:
+    """
+    Fetches up to `per_source_k` top chunks for each missing enabled source in
+    ONE database round-trip (ROW_NUMBER window on Postgres; single grouped scan
+    on SQLite) so latency stays flat even with 15 sources.
+    """
+    if not missing_sources or per_source_k <= 0:
+        return []
+    source_map = {s.id: s for s in missing_sources}
+    missing_ids = list(source_map.keys())
+
+    if dialect == "postgresql":
+        dist_expr = ChunkRecord.embedding.cosine_distance(query_vector).label("distance")
+        rn = (
+            func.row_number()
+            .over(partition_by=ChunkRecord.source_id, order_by=dist_expr.asc())
+            .label("rn")
+        )
+        subq = (
+            select(ChunkRecord.id.label("cid"), dist_expr, rn)
+            .where(
+                ChunkRecord.user_id == user_id,
+                ChunkRecord.notebook_id == notebook_id,
+                ChunkRecord.source_id.in_(missing_ids),
+                ChunkRecord.embedding.is_not(None),
+            )
+            .subquery()
+        )
+        stmt = (
+            select(ChunkRecord, subq.c.distance)
+            .join(subq, ChunkRecord.id == subq.c.cid)
+            .where(subq.c.rn <= per_source_k)
+        )
+        out: list[dict[str, Any]] = []
+        for chunk, dist in db.execute(stmt).all():
+            if dist is None or chunk.source_id not in source_map:
+                continue
+            d = float(dist)
+            out.append(
+                _chunk_to_match(
+                    chunk,
+                    source_map[chunk.source_id],
+                    distance=d,
+                    similarity=1.0 - d,
+                )
+            )
+        return out
+
+    stmt = select(ChunkRecord).where(
+        ChunkRecord.user_id == user_id,
+        ChunkRecord.notebook_id == notebook_id,
+        ChunkRecord.source_id.in_(missing_ids),
+        ChunkRecord.embedding.is_not(None),
+    )
+    grouped: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for chunk in db.scalars(stmt).all():
+        if chunk.embedding is None or chunk.source_id not in source_map:
+            continue
+        dist = _cosine_distance_python(query_vector, list(chunk.embedding))
+        grouped.setdefault(chunk.source_id, []).append(
+            _chunk_to_match(
+                chunk,
+                source_map[chunk.source_id],
+                distance=dist,
+                similarity=1.0 - dist,
+            )
+        )
+    out = []
+    for items in grouped.values():
+        items.sort(key=lambda c: c["distance"])
+        out.extend(items[:per_source_k])
+    return out
+
+
 def _run_vector_query(
     db: Session,
     *,
@@ -692,20 +782,21 @@ def search_with_metadata(
     if not restricted and len(search_sources) > 1:
         min_per_source = max(1, min(2, top_k // len(search_sources)))
         # Ensure tiny sources (e.g. a 3-chunk PDF) aren't squeezed out of global fetch_k
+        # using ONE batched query across all missing sources.
         present_ids = {str(c["metadata"].get("source_id", "")) for c in candidates}
-        for src in search_sources:
-            if str(src.id) not in present_ids:
-                extra = _run_vector_query(
+        missing_sources = [s for s in search_sources if str(s.id) not in present_ids]
+        if missing_sources:
+            candidates.extend(
+                _fetch_missing_source_chunks(
                     db,
                     dialect=dialect,
                     user_id=user_id,
                     notebook_id=notebook_id,
-                    active_ids=[src.id],
-                    source_map={src.id: src},
+                    missing_sources=missing_sources,
                     query_vector=query_vector,
-                    fetch_k=min_per_source,
+                    per_source_k=min_per_source,
                 )
-                candidates.extend(extra)
+            )
 
     if not candidates:
         return {
@@ -756,6 +847,7 @@ def search_with_metadata(
         top_k=top_k,
         num_enabled_sources=len(search_sources),
         min_per_source=min_per_source,
+        min_similarity=float(getattr(settings, "min_source_similarity", 0.28)),
     )
     return {
         "matches": matches,

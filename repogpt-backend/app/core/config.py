@@ -117,9 +117,12 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 10
 
-    # Notebook ingestion & workspace limits (Day 3 + Day 5)
-    max_sources_per_notebook: int = 5
-    max_active_jobs_per_user: int = 5
+    # Notebook ingestion & workspace limits (Day 3 + Day 5 + SourceLimits)
+    max_sources_per_notebook: int = 15
+    max_active_jobs_per_user: int = 8
+    max_sources_per_user: int = 60
+    max_chunks_per_user: int = 30000
+    min_source_similarity: float = 0.28
     ingest_max_concurrency: int = 2
     ingest_job_timeout_seconds: int = 1800
     ingest_embed_slice_size: int = 64

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.models import ChunkRecord, Job, Source, SourceFile
+from app.db.repositories.sources import count_chunks_for_user
 from app.services.chunker import Chunk, chunk_document, chunk_repo, dedupe_and_cap_chunks
 from app.services.document_loader import DocumentProcessingError, load_document
 from app.services.embeddings import (
@@ -452,10 +453,19 @@ def _embed_and_store_chunks(
     if not _update_progress(db, source_id, job_id, stage="saving", progress=86):
         raise _SourceDeletedDuringIngest()
 
-    # Clear prior rows atomically for retry idempotency
+    # Clear prior rows atomically for retry idempotency after verifying per-user chunk quota
     with _db_write_lock(db):
         if db.get(Source, source_id) is None:
             raise _SourceDeletedDuringIngest()
+        existing_user_chunks = count_chunks_for_user(
+            db, user_id, exclude_source_id=source_id
+        )
+        max_user_chunks = int(getattr(settings, "max_chunks_per_user", 30000) or 30000)
+        if existing_user_chunks + len(chunks) > max_user_chunks:
+            raise IngestLimitError(
+                f"Account storage quota exceeded ({existing_user_chunks + len(chunks)} > "
+                f"{max_user_chunks} chunks per user). Delete unused sources and retry."
+            )
         db.execute(delete(ChunkRecord).where(ChunkRecord.source_id == source_id))
         db.execute(delete(SourceFile).where(SourceFile.source_id == source_id))
         db.commit()

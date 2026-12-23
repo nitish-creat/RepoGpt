@@ -5,9 +5,23 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class UserUsage(BaseModel):
+    sources: int
+    chunks: int
+
+
+class UserLimits(BaseModel):
+    max_sources_per_notebook: int
+    max_sources_per_user: int
+    max_chunks_per_user: int
+    max_active_jobs_per_user: int
+
+
 class UserMeResponse(BaseModel):
     id: uuid.UUID
     email: Optional[str] = None
+    usage: Optional[UserUsage] = None
+    limits: Optional[UserLimits] = None
 
 
 class NotebookCreate(BaseModel):
