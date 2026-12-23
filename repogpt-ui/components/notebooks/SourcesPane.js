@@ -395,6 +395,11 @@ export default function SourcesPane({
                           </span>
                         )}
                       </div>
+                      {src.stats?.chunks_truncated && src.stats?.note && (
+                        <p className="mt-1 text-[11px] text-amber-300/90 leading-snug">
+                          {src.stats.note}
+                        </p>
+                      )}
                     </div>
                   </div>
 

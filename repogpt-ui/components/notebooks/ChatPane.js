@@ -179,27 +179,37 @@ export default function ChatPane({
                         <span className="text-xs font-mono font-semibold text-primary">
                           RepoGPT
                         </span>
-                        {msg.verification && verifyReason !== "no_matches" && (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-mono border ${
-                              verified
-                                ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
-                                : "bg-amber-500/15 text-amber-300 border-amber-400/30"
-                            }`}
-                          >
-                            {verified ? (
-                              <>
-                                <ShieldCheck size={12} aria-hidden="true" />
-                                <span>Verified</span>
-                              </>
-                            ) : (
-                              <>
-                                <AlertTriangle size={12} aria-hidden="true" />
-                                <span>Unverified citations</span>
-                              </>
-                            )}
-                          </span>
-                        )}
+                        {msg.verification && verifyReason !== "no_matches" && (() => {
+                          const vTier =
+                            msg.verification?.tier ||
+                            (verified ? "verified" : "fabricated");
+                          const badgeClass =
+                            vTier === "verified"
+                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                              : vTier === "exists"
+                              ? "bg-sky-500/15 text-sky-200 border-sky-400/30"
+                              : "bg-amber-500/15 text-amber-300 border-amber-400/30";
+                          return (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-mono border ${badgeClass}`}>
+                              {vTier === "verified" ? (
+                                <>
+                                  <ShieldCheck size={12} aria-hidden="true" />
+                                  <span>Verified</span>
+                                </>
+                              ) : vTier === "exists" ? (
+                                <>
+                                  <FileCode2 size={12} aria-hidden="true" />
+                                  <span>Found in repo</span>
+                                </>
+                              ) : (
+                                <>
+                                  <AlertTriangle size={12} aria-hidden="true" />
+                                  <span>Unverified citations</span>
+                                </>
+                              )}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <MessageContent text={msg.content} />
@@ -215,6 +225,8 @@ export default function ChatPane({
                               multiSourceEnabled
                             );
                             const clickable = Boolean(cit?.source_id);
+                            const cTier =
+                              cit?.tier || (cit?.verified ? "verified" : clickable ? "exists" : "fabricated");
 
                             return (
                               <button
@@ -223,14 +235,18 @@ export default function ChatPane({
                                 disabled={!clickable}
                                 onClick={() => clickable && onSelectCitation(cit)}
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
-                                  clickable
-                                    ? "bg-white/[0.05] border-white/15 text-[#5de6ff] hover:border-secondary/60 hover:bg-secondary/10 cursor-pointer"
-                                    : "bg-white/[0.02] border-white/10 text-[#958ea0] cursor-not-allowed"
+                                  !clickable
+                                    ? "bg-white/[0.02] border-white/10 text-[#958ea0] cursor-not-allowed"
+                                    : cTier === "exists"
+                                    ? "bg-sky-500/[0.08] border-sky-400/25 text-sky-200 hover:border-sky-300/60 hover:bg-sky-500/15 cursor-pointer"
+                                    : "bg-white/[0.05] border-white/15 text-[#5de6ff] hover:border-secondary/60 hover:bg-secondary/10 cursor-pointer"
                                 }`}
                                 title={
-                                  clickable
-                                    ? `Open ${label}`
-                                    : "Citation source could not be verified"
+                                  !clickable
+                                    ? "Citation path or line range not found"
+                                    : cTier === "exists"
+                                    ? `Found in repo: ${label} (outside retrieved snippet)`
+                                    : `Verified: open ${label}`
                                 }
                               >
                                 {isDoc ? (
