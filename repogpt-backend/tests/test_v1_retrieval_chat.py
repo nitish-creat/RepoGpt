@@ -441,6 +441,77 @@ def test_chat_endpoint_happy_path_citations_and_persistence(v1_chat_env):
     assert c.post(f"/api/v1/notebooks/{nb_a}/chat", json={"question": "leak?"}).status_code == 404
 
 
+def test_chat_history_truncates_long_turns_trims_budget_and_validates_question(v1_chat_env):
+    from app.api.v1.schemas import (
+        MAX_HISTORY_TOTAL_CHARS,
+        MAX_HISTORY_TURN_CHARS,
+        ChatQueryRequest,
+    )
+
+    c = v1_chat_env["client"]
+    SessionLocal = v1_chat_env["SessionLocal"]
+    user_a = v1_chat_env["user_a"].id
+    nb_a = v1_chat_env["nb_a"]
+
+    with SessionLocal() as db:
+        _seed_source_with_chunks(
+            db,
+            user_id=user_a,
+            notebook_id=nb_a,
+            title="org/repo",
+            chunks_spec=[
+                {
+                    "file_path": "main.py",
+                    "start_line": 1,
+                    "end_line": 5,
+                    "name": "main",
+                    "text": "def main(): print('ok')",
+                }
+            ],
+        )
+
+    # 1. 10k-character assistant history turn is accepted and truncated to 4000 chars (no 422)
+    long_answer = "A" * 10000
+    parsed = ChatQueryRequest(
+        question="follow up?",
+        history=[{"role": "assistant", "content": long_answer, "text": "B" * 6000}],
+    )
+    assert len(parsed.history) == 1
+    assert len(parsed.history[0].content) == MAX_HISTORY_TURN_CHARS
+    assert len(parsed.history[0].text) == MAX_HISTORY_TURN_CHARS
+
+    with patch("app.services.query_pipeline.llm.generate", return_value="Follow-up ok [source: main.py:1-2]."):
+        resp = c.post(
+            f"/api/v1/notebooks/{nb_a}/chat",
+            json={
+                "question": "follow up?",
+                "history": [{"role": "assistant", "content": long_answer}],
+            },
+        )
+    assert resp.status_code == 200
+
+    # 2. Total history character budget trims oldest turns first
+    budget_history = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"{i}" * 3500}
+        for i in range(5)
+    ]
+    budget_req = ChatQueryRequest(question="latest?", history=budget_history)
+    # 5 * 3500 = 17500 > 12000 -> oldest 2 trimmed, newest 3 kept (10500 <= 12000)
+    assert len(budget_req.history) == 3
+    assert [t.content[0] for t in budget_req.history] == ["2", "3", "4"]
+    assert sum(len(t.content or "") + len(t.text or "") for t in budget_req.history) <= MAX_HISTORY_TOTAL_CHARS
+
+    # 3. Question > 4000 chars still returns 422 with a friendly message
+    too_long_q = c.post(
+        f"/api/v1/notebooks/{nb_a}/chat",
+        json={"question": "q" * 4001},
+    )
+    assert too_long_q.status_code == 422
+    detail_msg = too_long_q.json()["detail"][0]["msg"]
+    assert "Question is too long" in detail_msg
+    assert "4000" in detail_msg
+
+
 def test_chat_quota_and_llm_error_mapping(v1_chat_env, monkeypatch):
     c = v1_chat_env["client"]
     SessionLocal = v1_chat_env["SessionLocal"]

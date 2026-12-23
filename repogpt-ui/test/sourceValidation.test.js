@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildChatHistoryTurns,
   formatChatError,
   formatIngestError,
   validateDocumentFile,
@@ -68,5 +69,58 @@ describe("error mappers", () => {
     expect(formatIngestError({ status: 413 })).toContain("10 MB");
     expect(formatIngestError({ status: 503 })).toContain("temporarily unavailable");
     expect(formatIngestError({ status: 409, message: "Duplicate repo" })).toContain("Duplicate repo");
+  });
+});
+
+describe("buildChatHistoryTurns", () => {
+  it("strips fenced code blocks and [source: ...] markers and truncates assistant/user turns", () => {
+    const longProse = "Explain auth flow. ".repeat(160);
+    const assistantMsg = `${longProse}[source: auth.py:1-12] \`\`\`py\ndef secret():\n  return 1\n\`\`\`\nTail note [source: api.js:4-9].`;
+    const longUser = "U".repeat(1500);
+
+    const turns = buildChatHistoryTurns([
+      { role: "user", content: longUser },
+      { role: "assistant", content: assistantMsg },
+      { role: "user", content: "Optimistic draft", _optimistic: true },
+    ]);
+
+    expect(turns).toHaveLength(2);
+    expect(turns[0].role).toBe("user");
+    expect(turns[0].content.length).toBeLessThanOrEqual(1000);
+    expect(turns[0].content.endsWith("…")).toBe(true);
+
+    expect(turns[1].role).toBe("assistant");
+    expect(turns[1].content.length).toBeLessThanOrEqual(1500);
+    expect(turns[1].content.endsWith("…")).toBe(true);
+    expect(turns[1].content).not.toContain("def secret()");
+    expect(turns[1].content).not.toContain("[source:");
+  });
+
+  it("strips unclosed fences and citations even in short assistant replies and drops empty turns", () => {
+    const turns = buildChatHistoryTurns([
+      { role: "assistant", content: "Handled in auth [source: auth.py:10-20].\n```js\nconst x = 1;" },
+      { role: "assistant", content: "```py\nonly_code()\n``` [source: only.py:1-1]" },
+    ]);
+
+    expect(turns).toEqual([
+      { role: "assistant", content: "Handled in auth." },
+    ]);
+  });
+
+  it("sends at most the last 6 non-optimistic turns", () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `Turn ${i}`,
+    }));
+    const turns = buildChatHistoryTurns(many);
+    expect(turns).toHaveLength(6);
+    expect(turns.map((t) => t.content)).toEqual([
+      "Turn 4",
+      "Turn 5",
+      "Turn 6",
+      "Turn 7",
+      "Turn 8",
+      "Turn 9",
+    ]);
   });
 });

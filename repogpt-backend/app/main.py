@@ -3,10 +3,13 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1 import v1_router
+from app.api.v1.schemas import MAX_QUESTION_CHARS
 from app.core.config import settings
 from app.db.session import check_db_connection, validate_db_startup
 from app.routers import llm_status
@@ -43,6 +46,21 @@ def create_app() -> FastAPI:
 
     application.include_router(llm_status.router)
     application.include_router(v1_router)
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_exception_handler(_request, exc: RequestValidationError):
+        errors = []
+        for err in exc.errors():
+            if (
+                tuple(err.get("loc", ())) == ("body", "question")
+                and err.get("type") == "string_too_long"
+            ):
+                err = {
+                    **err,
+                    "msg": f"Question is too long (maximum {MAX_QUESTION_CHARS} characters). Please shorten it and try again.",
+                }
+            errors.append(err)
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
     @application.get("/health")
     def health_check():

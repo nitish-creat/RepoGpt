@@ -3,6 +3,64 @@ const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".txt", ".md"];
 export const MAX_DOCUMENT_UPLOAD_MB = 10;
+export const MAX_CHAT_HISTORY_TURNS = 6;
+export const MAX_ASSISTANT_HISTORY_CHARS = 1500;
+export const MAX_USER_HISTORY_CHARS = 1000;
+
+function truncateWithEllipsis(text, maxChars) {
+  if (text.length <= maxChars) return text;
+  return text.slice(0, maxChars - 1).trimEnd() + "…";
+}
+
+/**
+ * Builds compact chat history turns for `/api/v1/notebooks/{id}/chat`:
+ * keeps only the last 6 non-optimistic turns, strips fenced code blocks and
+ * `[source: ...]` citation markers from assistant replies, and truncates
+ * assistant turns to 1500 chars and user turns to 1000 chars.
+ */
+export function buildChatHistoryTurns(messages) {
+  if (!Array.isArray(messages)) return [];
+  return messages
+    .filter(
+      (m) =>
+        m &&
+        !m._optimistic &&
+        (m.role === "user" || m.role === "assistant")
+    )
+    .slice(-MAX_CHAT_HISTORY_TURNS)
+    .map((m) => {
+      const raw =
+        typeof m.content === "string"
+          ? m.content
+          : typeof m.text === "string"
+            ? m.text
+            : "";
+      if (m.role === "assistant") {
+        const stripped = raw
+          .replace(/```[\s\S]*?```/g, " ")
+          .replace(/```[\s\S]*$/g, " ")
+          .replace(/\[source:\s*[^\]]*\]/gi, "")
+          .replace(/\r\n/g, "\n")
+          .replace(/[ \t]+/g, " ")
+          .replace(/ *\n */g, "\n")
+          .replace(/[ \t]+\./g, ".")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+        return {
+          role: "assistant",
+          content: truncateWithEllipsis(stripped, MAX_ASSISTANT_HISTORY_CHARS),
+        };
+      }
+      return {
+        role: "user",
+        content: truncateWithEllipsis(
+          raw.replace(/\r\n/g, "\n").trim(),
+          MAX_USER_HISTORY_CHARS
+        ),
+      };
+    })
+    .filter((turn) => turn.content.length > 0);
+}
 
 /**
  * Validates that rawUrl points strictly to https://github.com/<owner>/<repo>.

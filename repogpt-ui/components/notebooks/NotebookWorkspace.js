@@ -36,7 +36,7 @@ import {
   updateNotebook,
   updateSource,
 } from "@/lib/api";
-import { formatChatError } from "@/lib/sourceValidation";
+import { buildChatHistoryTurns, formatChatError } from "@/lib/sourceValidation";
 import { useSourcePolling } from "@/lib/useSourcePolling";
 
 const COMING_SOON_CARDS = [
@@ -283,10 +283,7 @@ export default function NotebookWorkspace({ notebookId }) {
       _optimistic: true,
     };
 
-    const historyTurns = messages
-      .filter((m) => !m._optimistic)
-      .slice(-6)
-      .map((m) => ({ role: m.role, content: m.content }));
+    const historyTurns = buildChatHistoryTurns(messages);
 
     setMessages((prev) => [...prev, optimisticUserMsg]);
     setSendingChat(true);
