@@ -144,7 +144,7 @@ def test_repo_ingest_pipeline_status_file_cleanup_and_cascade_delete(v1_ingest_e
         created_temp_dirs.append(d)
         return str(d)
 
-    def fake_shallow_clone(url, dest):
+    def fake_shallow_clone(url, dest, **_kwargs):
         shutil.copytree(sample_repo, dest)
         return "main"
 
@@ -242,7 +242,7 @@ def test_repo_ingest_failure_cleans_temp_dir_and_allows_delete_retry(v1_ingest_e
 
     # Failed source can be deleted and re-added
     assert c.delete(f"/api/v1/sources/{src_id}").status_code == 200
-    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d, **_kw: shutil.copytree(sample_repo, d)):
         retry = c.post(
             f"/api/v1/notebooks/{nb_a}/sources/repo",
             json={"github_url": "https://github.com/psf/broken-repo"},
@@ -256,7 +256,7 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
     SessionLocal = v1_ingest_env["SessionLocal"]
 
     # 1. Duplicate URL -> 409
-    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d, **_kw: shutil.copytree(sample_repo, d)):
         first = c.post(
             f"/api/v1/notebooks/{nb_a}/sources/repo",
             json={"github_url": "https://github.com/org/dup"},
@@ -352,7 +352,7 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
 
     # 3. Repo size & file count & per-file size caps fail safely
     nb_b = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Caps NB"}).json()["id"])
-    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d, **_kw: shutil.copytree(sample_repo, d)):
         monkeypatch.setattr(settings, "max_repo_mb", 0)
         r_size = c.post(
             f"/api/v1/notebooks/{nb_b}/sources/repo",
@@ -481,7 +481,7 @@ def test_parallel_ingest_worker_pool_queues_excess_and_interleaves_embeddings(
     clone_lock = threading.Lock()
     active_clones = {"count": 0, "max_seen": 0}
 
-    def blocking_clone(url, dest):
+    def blocking_clone(url, dest, **_kwargs):
         with clone_lock:
             active_clones["count"] += 1
             if active_clones["count"] > active_clones["max_seen"]:
@@ -599,7 +599,7 @@ def test_stage_progression_startup_sweep_and_stale_job_timeout(v1_ingest_env, sa
         return orig_update(db, source_id, job_id, **kwargs)
 
     with patch("app.services.notebook_ingest._update_progress", side_effect=spy_update), \
-         patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+         patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d, **_kw: shutil.copytree(sample_repo, d)):
         resp = c.post(
             f"/api/v1/notebooks/{nb_a}/sources/repo",
             json={"github_url": "https://github.com/org/stage-check"},
@@ -668,7 +668,7 @@ def test_stage_progression_startup_sweep_and_stale_job_timeout(v1_ingest_env, sa
         db.add(stale_job)
         db.commit()
 
-    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: shutil.copytree(sample_repo, d)):
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d, **_kw: shutil.copytree(sample_repo, d)):
         fresh = c.post(
             f"/api/v1/notebooks/{nb_timeout}/sources/repo",
             json={"github_url": "https://github.com/org/fresh-after-timeout"},
@@ -680,7 +680,7 @@ def test_stage_progression_startup_sweep_and_stale_job_timeout(v1_ingest_env, sa
 
     # 4. Intra-job runtime timeout catches runaway stage cleanly
     monkeypatch.setattr(settings, "ingest_job_timeout_seconds", 1)
-    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d: (time.sleep(1.1), shutil.copytree(sample_repo, d))[-1]):
+    with patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=lambda u, d, **_kw: (time.sleep(1.1), shutil.copytree(sample_repo, d))[-1]):
         runaway = c.post(
             f"/api/v1/notebooks/{nb_timeout}/sources/repo",
             json={"github_url": "https://github.com/org/runaway-job"},
@@ -741,3 +741,73 @@ def test_global_length_sort_preserves_chunk_vector_mapping_across_slices(v1_inge
         for c_obj in chunks:
             expected_len = float(len(f"{c_obj.file_path}\n{c_obj.name}\n\n{c_obj.text}"))
             assert np.isclose(by_path[c_obj.file_path].embedding[0], expected_len)
+
+
+def test_sparse_clone_errors_and_substeps_surface_cleanly(v1_ingest_env, sample_repo, monkeypatch):
+    from app.services import notebook_ingest
+    from app.services.repo_clone import RepoCloneError
+
+    c = v1_ingest_env["client"]
+    nb_a = v1_ingest_env["nb_a"]
+
+    # Distinct safe RepoCloneError message (timeout) is surfaced verbatim, not replaced by "verify it exists"
+    with patch(
+        "app.services.notebook_ingest.shallow_clone_to_path",
+        side_effect=RepoCloneError(
+            "internal git detail",
+            code="timeout",
+            user_message="Repository clone timed out after 180s. Try a smaller repository or retry.",
+        ),
+    ):
+        resp = c.post(
+            f"/api/v1/notebooks/{nb_a}/sources/repo",
+            json={"github_url": "https://github.com/org/timed-out-repo"},
+        )
+    assert resp.status_code == 202
+    st = c.get(f"/api/v1/sources/{resp.json()['source_id']}/status").json()
+    assert st["status"] == "failed"
+    assert "timed out after 180s" in st["error"]
+    assert "Verify it exists and is public" not in st["error"]
+
+    # Clone progress sub-steps advance cleanly and MAX_REPO_MB applies only to selected text bytes
+    seen_clone_steps = []
+    orig_update = notebook_ingest._update_progress
+
+    def spy_update(db, source_id, job_id, **kwargs):
+        if kwargs.get("stage") == "cloning" and isinstance(kwargs.get("stats"), dict):
+            step = kwargs["stats"].get("clone_step")
+            if step:
+                seen_clone_steps.append((step, kwargs.get("progress")))
+        return orig_update(db, source_id, job_id, **kwargs)
+
+    def fake_sparse_clone(url, dest, *, on_progress=None, stats_out=None):
+        if on_progress:
+            on_progress("fetching tree", 10)
+            on_progress("selecting files", 16)
+            on_progress("downloading files", 21)
+        shutil.copytree(sample_repo, dest)
+        # Drop a >1MB unselected binary alongside small text files; selected_text_bytes must ignore it
+        (dest / "huge_unselected.bin").write_bytes(b"\x00" * (2 * 1024 * 1024))
+        if stats_out is not None:
+            stats_out["tree_files_total"] = 100
+            stats_out["tree_files_selected"] = 3
+
+    monkeypatch.setattr(settings, "max_repo_mb", 1)
+    with patch("app.services.notebook_ingest._update_progress", side_effect=spy_update), \
+         patch("app.services.notebook_ingest.shallow_clone_to_path", side_effect=fake_sparse_clone):
+        ok_resp = c.post(
+            f"/api/v1/notebooks/{nb_a}/sources/repo",
+            json={"github_url": "https://github.com/org/binary-heavy-ok"},
+        )
+    assert ok_resp.status_code == 202
+    st_ok = c.get(f"/api/v1/sources/{ok_resp.json()['source_id']}/status").json()
+    assert st_ok["status"] == "ready"
+    assert st_ok["stats"]["tree_files_total"] == 100
+    assert st_ok["stats"]["tree_files_selected"] == 3
+    assert st_ok["stats"]["selected_bytes"] < 1024 * 1024
+    assert seen_clone_steps == [
+        ("fetching tree", 10),
+        ("selecting files", 16),
+        ("downloading files", 21),
+    ]
+
