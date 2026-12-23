@@ -69,6 +69,8 @@ describe("error mappers", () => {
     expect(formatIngestError({ status: 413 })).toContain("10 MB");
     expect(formatIngestError({ status: 503 })).toContain("temporarily unavailable");
     expect(formatIngestError({ status: 409, message: "Duplicate repo" })).toContain("Duplicate repo");
+    expect(formatIngestError({ status: 409 })).not.toContain("max 5");
+    expect(formatIngestError({ status: 409 }, { maxSourcesPerNotebook: 15 })).toContain("max 15 sources");
   });
 });
 

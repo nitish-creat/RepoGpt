@@ -268,7 +268,9 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
         )
         assert dup.status_code == 409
 
-        # 2. Multiple concurrent active jobs allowed up to max_active_jobs_per_user (default 5) -> 429 at limit
+        # 2. Multiple concurrent active jobs allowed up to max_active_jobs_per_user (default 8) -> 429 at limit
+        assert settings.max_active_jobs_per_user == 8
+        assert settings.max_sources_per_notebook == 15
         nb_extra = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Extra NB"}).json()["id"])
         seeded_active_ids = []
         with SessionLocal() as db:
@@ -296,14 +298,14 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
                 seeded_active_ids.append(src_pending.id)
             db.commit()
 
-        # Under cap (4 seeded in nb_extra out of 5) -> 202 allowed in nb_a!
+        # Under cap (7 seeded in nb_extra out of 8) -> 202 allowed in nb_a!
         second_allowed = c.post(
             f"/api/v1/notebooks/{nb_a}/sources/repo",
             json={"github_url": "https://github.com/org/second-allowed"},
         )
         assert second_allowed.status_code == 202
 
-        # Re-seed active job back up to max_active_jobs_per_user -> 429 on 6th active job across notebooks
+        # Re-seed active job back up to max_active_jobs_per_user -> 429 on 9th active job across notebooks
         with SessionLocal() as db:
             src_extra = Source(
                 notebook_id=nb_extra,
@@ -334,21 +336,82 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
         )
         assert active_blocked.status_code == 429
 
-        # Clear seeded active jobs (delete nb_extra), then hit 5-source notebook cap on nb_a -> 409
+        # Clear seeded active jobs, then verify 15-source notebook boundary (15 ok, 16th -> 409)
         for sid in seeded_active_ids:
             assert c.delete(f"/api/v1/sources/{sid}").status_code == 200
-        for i in range(3):
+        # nb_a currently has 2 sources (dup, second-allowed); add 13 more -> 15 total
+        for i in range(13):
             r = c.post(
                 f"/api/v1/notebooks/{nb_a}/sources/repo",
                 json={"github_url": f"https://github.com/org/repo-{i}"},
             )
             assert r.status_code == 202
 
-        sixth = c.post(
+        sixteenth = c.post(
             f"/api/v1/notebooks/{nb_a}/sources/repo",
-            json={"github_url": "https://github.com/org/repo-sixth"},
+            json={"github_url": "https://github.com/org/repo-sixteenth"},
         )
-        assert sixth.status_code == 409
+        assert sixteenth.status_code == 409
+        assert "15" in sixteenth.json()["detail"]
+
+        # Config override works for MAX_SOURCES_PER_NOTEBOOK
+        monkeypatch.setattr(settings, "max_sources_per_notebook", 20)
+        seventeenth = c.post(
+            f"/api/v1/notebooks/{nb_a}/sources/repo",
+            json={"github_url": "https://github.com/org/repo-seventeenth"},
+        )
+        assert seventeenth.status_code == 202
+        monkeypatch.setattr(settings, "max_sources_per_notebook", 15)
+
+        # User-level MAX_SOURCES_PER_USER quota enforced at creation + isolated per user
+        monkeypatch.setattr(settings, "max_sources_per_user", 16)
+        nb_other = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Other NB"}).json()["id"])
+        blocked_user_src = c.post(
+            f"/api/v1/notebooks/{nb_other}/sources/repo",
+            json={"github_url": "https://github.com/org/over-user-sources"},
+        )
+        assert blocked_user_src.status_code == 409
+        assert "16 sources per user" in blocked_user_src.json()["detail"]
+        # User B is unaffected by User A's quota
+        v1_ingest_env["set_user"](v1_ingest_env["user_b"])
+        nb_user_b = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "User B NB"}).json()["id"])
+        assert c.get("/api/v1/me").json()["usage"] == {"sources": 0, "chunks": 0}
+        b_ok = c.post(
+            f"/api/v1/notebooks/{nb_user_b}/sources/repo",
+            json={"github_url": "https://github.com/org/user-b-ok"},
+        )
+        assert b_ok.status_code == 202
+        v1_ingest_env["set_user"](v1_ingest_env["user_a"])
+        monkeypatch.setattr(settings, "max_sources_per_user", 60)
+
+        # /api/v1/me reports real user A usage (16 sources, chunks > 0)
+        me_a = c.get("/api/v1/me").json()
+        assert me_a["usage"]["sources"] == 16
+        assert me_a["usage"]["chunks"] > 0
+
+        # MAX_CHUNKS_PER_USER enforced both at creation (409) and when ingest finishes (failed + cleaned up)
+        current_chunks = me_a["usage"]["chunks"]
+        monkeypatch.setattr(settings, "max_chunks_per_user", current_chunks)
+        blocked_chunks = c.post(
+            f"/api/v1/notebooks/{nb_other}/sources/repo",
+            json={"github_url": "https://github.com/org/over-user-chunks"},
+        )
+        assert blocked_chunks.status_code == 409
+        assert "chunks per user" in blocked_chunks.json()["detail"]
+
+        # Allow creation (headroom of 1 chunk) so ingest finishes over quota -> fails cleanly with no leaked chunks
+        monkeypatch.setattr(settings, "max_chunks_per_user", current_chunks + 1)
+        r_over_finish = c.post(
+            f"/api/v1/notebooks/{nb_other}/sources/repo",
+            json={"github_url": "https://github.com/org/over-at-finish"},
+        )
+        assert r_over_finish.status_code == 202
+        sid_over = r_over_finish.json()["source_id"]
+        st_over = c.get(f"/api/v1/sources/{sid_over}/status").json()
+        assert st_over["status"] == "failed"
+        assert "quota exceeded" in st_over["error"].lower()
+        assert c.get("/api/v1/me").json()["usage"]["chunks"] == current_chunks
+        monkeypatch.setattr(settings, "max_chunks_per_user", 30000)
 
     # 3. Repo size & file count & per-file size caps fail safely
     nb_b = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Caps NB"}).json()["id"])

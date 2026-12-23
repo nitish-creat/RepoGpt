@@ -695,11 +695,20 @@ def test_multisource_source_routing_overview_guard_and_min_per_source(v1_chat_en
             assert any(m["metadata"]["source_id"] == str(pdf_src.id) for m in ov_res["matches"])
             assert any(m["metadata"].get("is_manifest") for m in ov_res["matches"])
 
-            # 3. Non-overview generic query guarantees min_per_source even when repo vecs dominate cosine ranking
-            div_res = search_with_metadata(db, user_a, nb_a, "explain the logic across everything", top_k=8)
-            assert div_res["mode"] == "vector"
-            source_titles = {m["metadata"]["source_title"] for m in div_res["matches"]}
-            assert "itemInvoiceDownload.pdf" in source_titles
+            # 3. Similarity floor for min_per_source:
+            # 3a. Irrelevant PDF (cosine sim = 0.0 < MIN_SOURCE_SIMILARITY) does NOT take slots
+            div_irrel = search_with_metadata(db, user_a, nb_a, "explain the logic across everything", top_k=8)
+            assert div_irrel["mode"] == "vector"
+            irrel_titles = {m["metadata"]["source_title"] for m in div_irrel["matches"]}
+            assert "itemInvoiceDownload.pdf" not in irrel_titles
+
+            # 3b. Relevant PDF (cosine sim = 0.40 >= 0.28) DOES reserve slot even when repos rank higher
+            blended_query = [0.9165, 0.40] + [0.0] * 766
+            with patch("app.services.retrieval.embed_text", return_value=blended_query):
+                div_rel = search_with_metadata(db, user_a, nb_a, "explain the logic across everything", top_k=8)
+            assert div_rel["mode"] == "vector"
+            rel_titles = {m["metadata"]["source_title"] for m in div_rel["matches"]}
+            assert "itemInvoiceDownload.pdf" in rel_titles
 
             # 4. Disabled source name is NOT targeted
             dis_res = search_with_metadata(db, user_a, nb_a, "tell me about secretInvoice", top_k=8)
@@ -729,6 +738,56 @@ def test_multisource_source_routing_overview_guard_and_min_per_source(v1_chat_en
     assert "[document] itemInvoiceDownload.pdf" in prompt_user
     assert "(targeted)" in prompt_user
     assert "Sources in this notebook:" in mock_gen.call_args.kwargs["system"]
+
+
+def test_retrieval_scales_with_15_sources_using_single_batched_missing_fetch(v1_chat_env):
+    from app.services import retrieval
+
+    SessionLocal = v1_chat_env["SessionLocal"]
+    user_a = v1_chat_env["user_a"].id
+    nb_15 = uuid.UUID(v1_chat_env["client"].post("/api/v1/notebooks", json={"title": "15 Sources NB"}).json()["id"])
+
+    # Source 0 dominates cosine similarity; sources 1..14 are above MIN_SOURCE_SIMILARITY (sim=0.50)
+    q_vec = [1.0] + [0.0] * 767
+    dom_vec = [1.0] + [0.0] * 767
+    rel_vec = [0.5, math.sqrt(1.0 - 0.25)] + [0.0] * 766
+
+    with SessionLocal() as db:
+        for i in range(15):
+            chunks_spec = [
+                {
+                    "file_path": f"mod_{j}.py",
+                    "start_line": 1,
+                    "end_line": 5,
+                    "name": f"fn_{j}",
+                    "text": f"source {i} chunk {j}",
+                    "embedding": dom_vec if i == 0 else rel_vec,
+                }
+                for j in range(30 if i == 0 else 2)
+            ]
+            _seed_source_with_chunks(
+                db,
+                user_id=user_a,
+                notebook_id=nb_15,
+                title=f"org/scale-repo-{i}",
+                chunks_spec=chunks_spec,
+            )
+
+        with patch("app.services.retrieval.embed_text", return_value=q_vec), \
+             patch("app.services.retrieval._fetch_missing_source_chunks", wraps=retrieval._fetch_missing_source_chunks) as spy_missing:
+            res = retrieval.search_with_metadata(db, user_a, nb_15, "explain architecture", top_k=8)
+
+        assert res["mode"] == "vector"
+        assert len(res["matches"]) == 8
+        # All 14 missing sources fetched in ONE batched call instead of 14 queries
+        assert spy_missing.call_count == 1
+        counts = {}
+        for m in res["matches"]:
+            sid = m["metadata"]["source_id"]
+            counts[sid] = counts.get(sid, 0) + 1
+        assert max(counts.values()) <= 4
+        # Because MIN_SOURCE_SIMILARITY=0.28 is met by sources 1..14, multiple distinct sources appear
+        assert len(counts) >= 5
 
 
 def test_chat_quota_and_llm_error_mapping(v1_chat_env, monkeypatch):

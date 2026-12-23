@@ -95,7 +95,15 @@ def test_v1_crud_and_validation(v1_env):
 
     me = c.get("/api/v1/me")
     assert me.status_code == 200
-    assert me.json()["id"] == str(user_a.id)
+    me_data = me.json()
+    assert me_data["id"] == str(user_a.id)
+    assert me_data["usage"] == {"sources": 0, "chunks": 0}
+    assert me_data["limits"] == {
+        "max_sources_per_notebook": 15,
+        "max_sources_per_user": 60,
+        "max_chunks_per_user": 30000,
+        "max_active_jobs_per_user": 8,
+    }
 
     # Empty title -> 422
     assert c.post("/api/v1/notebooks", json={"title": "   "}).status_code == 422
