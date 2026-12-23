@@ -416,21 +416,74 @@ def _overview_search(
             for r in src_rows
         ]
         if src.type == "repo":
-            src_matches.sort(
+            # Keep manifest concise so READMEs + top-level files also fit inside overview budget
+            manifest_char_cap = min(6000, max(2000, per_source_budget // 3))
+            manifest_matches: list[dict[str, Any]] = []
+            readme_matches: list[dict[str, Any]] = []
+            for m in src_matches:
+                if m["metadata"].get("is_manifest", False):
+                    text_lines = m["text"].splitlines()
+                    kept_lines: list[str] = []
+                    used_m = 0
+                    for line in text_lines:
+                        if used_m + len(line) + 1 > manifest_char_cap and kept_lines:
+                            break
+                        kept_lines.append(line)
+                        used_m += len(line) + 1
+                    if len(kept_lines) < len(text_lines):
+                        m = {
+                            **m,
+                            "text": "\n".join(kept_lines),
+                            "metadata": {
+                                **m["metadata"],
+                                "end_line": int(m["metadata"]["start_line"]) + len(kept_lines) - 1,
+                            },
+                        }
+                    manifest_matches.append(m)
+                else:
+                    readme_matches.append(m)
+
+            # Prioritize root README first, then shallow READMEs
+            readme_matches.sort(
                 key=lambda c: (
-                    not c["metadata"].get("is_manifest", False),
                     "readme" not in c["metadata"]["file_path"].lower(),
+                    c["metadata"]["file_path"].count("/"),
                     c["metadata"]["file_path"],
                     int(c["metadata"]["start_line"]),
                 )
             )
+            # Also include a spread of top-level / distinct-folder files
+            spread_stmt = (
+                select(ChunkRecord)
+                .where(
+                    ChunkRecord.user_id == user_id,
+                    ChunkRecord.notebook_id == notebook_id,
+                    ChunkRecord.source_id == src.id,
+                    ChunkRecord.is_doc.is_(False),
+                )
+                .order_by(ChunkRecord.file_path.asc(), ChunkRecord.start_line.asc())
+                .limit(80)
+            )
+            spread_rows = list(db.scalars(spread_stmt).all())
+            spread_matches: list[dict[str, Any]] = []
+            seen_folders: set[str] = set()
+            for r in spread_rows:
+                folder = r.file_path.split("/", 1)[0] if "/" in r.file_path else "__root__"
+                if folder in seen_folders:
+                    continue
+                seen_folders.add(folder)
+                spread_matches.append(_chunk_to_match(r, src, distance=0.0, similarity=1.0))
+                if len(spread_matches) >= 6:
+                    break
+
+            src_matches = manifest_matches + readme_matches[:4] + spread_matches
 
         kept_src: list[dict[str, Any]] = []
         used = 0
         for m in src_matches:
             m_len = len(m["text"])
             if used + m_len > doc_cap and kept_src:
-                break
+                continue
             kept_src.append(m)
             used += m_len
         if kept_src:
