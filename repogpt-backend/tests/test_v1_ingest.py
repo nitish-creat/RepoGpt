@@ -806,6 +806,86 @@ def test_global_length_sort_preserves_chunk_vector_mapping_across_slices(v1_inge
             assert np.isclose(by_path[c_obj.file_path].embedding[0], expected_len)
 
 
+def test_pg_copy_helpers_progress_throttling_and_truncation_note(v1_ingest_env, monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import MagicMock
+    from app.services import notebook_ingest
+    from app.services.chunker import Chunk
+    from app.db.models import SourceFile
+
+    # 1. COPY escaping & binary float32 pgvector encoding
+    assert notebook_ingest._pg_copy_field(None) == r"\N"
+    assert notebook_ingest._pg_copy_field(True) == "t"
+    assert notebook_ingest._pg_copy_field(False) == "f"
+    assert notebook_ingest._pg_copy_field("a\\b\tc\nd\re") == r"a\\b\tc\nd\re"
+    dt = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    assert notebook_ingest._pg_copy_field(dt).startswith("2026-01-02T03:04:05")
+    assert len(notebook_ingest._format_pg_vector_binary([0.1] * 768)) == 4 + 768 * 4
+
+    # 2. Postgres COPY path executes COPY once per table inside a single commit
+    SessionLocal = v1_ingest_env["SessionLocal"]
+    user_a = v1_ingest_env["user_a"].id
+    nb_a = v1_ingest_env["nb_a"]
+    with SessionLocal() as db:
+        src, job = notebook_ingest.create_source_and_job(
+            db,
+            user_id=user_a,
+            notebook_id=nb_a,
+            source_type="repo",
+            title="org/pg-copy",
+            origin="https://github.com/org/pg-copy",
+            job_kind="ingest_repo",
+        )
+        # Rapid intermediate progress ticks within 2s are throttled (no extra DB commit)
+        assert notebook_ingest._update_progress(db, src.id, job.id, stage="embedding", progress=50)
+        assert notebook_ingest._update_progress(db, src.id, job.id, stage="embedding", progress=55)
+        with SessionLocal() as db_check:
+            # 55% was throttled (< 2.0s since 50%)
+            assert db_check.get(Job, job.id).progress == 50
+        # Stage transition commits immediately
+        assert notebook_ingest._update_progress(db, src.id, job.id, stage="saving", progress=86)
+        with SessionLocal() as db_check:
+            assert db_check.get(Job, job.id).progress == 86
+
+        # Mock Postgres driver connection cursor.copy to verify true COPY SQL usage
+        copy_sqls = []
+        written_bytes = []
+        fake_copy = MagicMock()
+        fake_copy.__enter__.return_value = fake_copy
+        fake_copy.write.side_effect = lambda b: written_bytes.append(b)
+        fake_cur = MagicMock()
+        fake_cur.__enter__.return_value = fake_cur
+        fake_cur.copy.side_effect = lambda sql: (copy_sqls.append(sql), fake_copy)[1]
+        fake_raw = MagicMock()
+        fake_raw.cursor.return_value = fake_cur
+
+        fake_conn_wrapper = MagicMock()
+        fake_conn_wrapper.connection.driver_connection = fake_raw
+        fake_bind = MagicMock()
+        fake_bind.dialect.name = "postgresql"
+
+        with patch.object(db, "get_bind", return_value=fake_bind), \
+             patch.object(db, "connection", return_value=fake_conn_wrapper):
+            stored = notebook_ingest._bulk_write_source_and_chunks(
+                db,
+                source_id=src.id,
+                user_id=user_a,
+                notebook_id=nb_a,
+                source_files_rows=[
+                    SourceFile(source_id=src.id, user_id=user_a, path="a.py", language="python", size=5, content="x=1\n")
+                ],
+                chunks=[Chunk("x=1", "a.py", 1, 1, "raw_block", "a", {"is_doc": False})],
+                vectors=[[0.1, 0.2] + [0.0] * 766],
+            )
+        assert stored == 1
+        assert len(copy_sqls) == 2
+        assert copy_sqls[0].startswith("COPY source_files ")
+        assert copy_sqls[1].startswith("COPY chunks ")
+        assert "FORMAT BINARY" in copy_sqls[1]
+        assert written_bytes[1].startswith(b"PGCOPY\n\xff\r\n\x00")
+        assert written_bytes[-1] == b"\xff\xff"
+
+
 def test_sparse_clone_errors_and_substeps_surface_cleanly(v1_ingest_env, sample_repo, monkeypatch):
     from app.services import notebook_ingest
     from app.services.repo_clone import RepoCloneError

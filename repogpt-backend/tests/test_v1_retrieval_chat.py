@@ -790,6 +790,90 @@ def test_retrieval_scales_with_15_sources_using_single_batched_missing_fetch(v1_
         assert len(counts) >= 5
 
 
+def test_chat_uses_db_source_files_for_exists_tier_and_overview_trims_huge_manifest(v1_chat_env):
+    from app.db.models import SourceFile
+    from app.services.retrieval import search_with_metadata
+
+    c = v1_chat_env["client"]
+    SessionLocal = v1_chat_env["SessionLocal"]
+    user_a = v1_chat_env["user_a"].id
+    nb_ov = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "Huge Manifest NB"}).json()["id"])
+
+    huge_manifest_text = "\n".join(f"Topic{i % 20}/file_{i}.cpp" for i in range(1800))
+    with SessionLocal() as db:
+        src = _seed_source_with_chunks(
+            db,
+            user_id=user_a,
+            notebook_id=nb_ov,
+            title="org/huge-dsa",
+            chunks_spec=[
+                {
+                    "file_path": "__repo_file_manifest__",
+                    "start_line": 1,
+                    "end_line": 1800,
+                    "kind": "file_manifest",
+                    "is_doc": True,
+                    "is_manifest": True,
+                    "name": "Manifest",
+                    "text": huge_manifest_text,
+                },
+                {
+                    "file_path": "README.md",
+                    "start_line": 1,
+                    "end_line": 20,
+                    "kind": "raw_block",
+                    "is_doc": True,
+                    "name": "README",
+                    "text": "DSA repository overview and topic guide.",
+                },
+                {
+                    "file_path": "Arrays/TwoSum.cpp",
+                    "start_line": 1,
+                    "end_line": 25,
+                    "kind": "raw_block",
+                    "is_doc": False,
+                    "name": "TwoSum",
+                    "text": "vector<int> twoSum() { return {}; }",
+                },
+            ],
+        )
+        # Seed unretrieved real file in source_files
+        db.add(
+            SourceFile(
+                source_id=src.id,
+                user_id=user_a,
+                path="Graph/BFS.cpp",
+                language="cpp",
+                size=100,
+                content="\n".join(f"// line {i}" for i in range(1, 41)),
+            )
+        )
+        db.commit()
+
+        # Overview must NOT let the huge manifest crowd out README.md and top-level code
+        ov = search_with_metadata(db, user_a, nb_ov, "overview of this repo", top_k=8)
+        ov_paths = [m["metadata"]["file_path"] for m in ov["matches"]]
+        assert "__repo_file_manifest__" in ov_paths
+        assert "README.md" in ov_paths
+        assert "Arrays/TwoSum.cpp" in ov_paths
+
+    # Chat API classifies unretrieved real DB file with in-range lines as tier='exists'
+    with patch(
+        "app.services.query_pipeline.llm.generate",
+        return_value="Also see [source: Graph/BFS.cpp:1-15].",
+    ):
+        resp = c.post(
+            f"/api/v1/notebooks/{nb_ov}/chat",
+            json={"question": "Show Arrays/TwoSum.cpp"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["verification"]["tier"] == "exists"
+    assert body["verification"]["reason"] == "found_in_repo"
+    assert body["citations"][0]["tier"] == "exists"
+    assert body["citations"][0]["source_id"] == str(src.id)
+
+
 def test_chat_quota_and_llm_error_mapping(v1_chat_env, monkeypatch):
     c = v1_chat_env["client"]
     SessionLocal = v1_chat_env["SessionLocal"]

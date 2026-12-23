@@ -134,6 +134,48 @@ def get_source_file(
     return db.scalar(stmt)
 
 
+def get_source_file_line_index(
+    db: Session,
+    user_id: uuid.UUID,
+    sources: list[Source],
+    paths: list[str],
+) -> dict[str, dict[str, Any]]:
+    """
+    Looks up line counts for the specified repo-relative file paths across active
+    sources in ONE lightweight SQL query (computes line count server-side without
+    fetching file contents over the wire).
+    """
+    if not sources or not paths:
+        return {}
+    lower_paths = list({p.lower() for p in paths if p})
+    if not lower_paths:
+        return {}
+
+    source_map = {s.id: s for s in sources}
+    line_count_expr = (
+        func.length(SourceFile.content)
+        - func.length(func.replace(SourceFile.content, "\n", ""))
+        + 1
+    ).label("line_count")
+    stmt = select(SourceFile.source_id, SourceFile.path, line_count_expr).where(
+        SourceFile.user_id == user_id,
+        SourceFile.source_id.in_(list(source_map.keys())),
+        func.lower(SourceFile.path).in_(lower_paths),
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for sid, path_val, lc in db.execute(stmt).all():
+        src = source_map.get(sid)
+        if src is None:
+            continue
+        out[path_val] = {
+            "source_id": str(src.id),
+            "source_title": src.title,
+            "source_type": src.type,
+            "line_count": int(lc or 1),
+        }
+    return out
+
+
 def create_source(
     db: Session,
     user_id: uuid.UUID,

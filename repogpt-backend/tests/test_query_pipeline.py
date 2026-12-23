@@ -128,3 +128,65 @@ def test_answer_from_matches_forwards_history():
         _, kwargs = mock_generate.call_args
         assert "User: Hi" in kwargs["user"]
         assert "Assistant: Hello" in kwargs["user"]
+
+
+def test_three_tier_citation_verification_and_normalization():
+    from app.services.query_pipeline import _resolve_citations, SYSTEM_PROMPT
+
+    assert "at most 8 citations" in SYSTEM_PROMPT
+    assert "Do NOT cite file paths that appear only as text inside a file manifest" in SYSTEM_PROMPT
+
+    matches = [
+        _match("repogpt-backend/app/services/retrieval.py", 1, 20, "def a(): pass"),
+        _match("repogpt-backend/app/services/retrieval.py", 21, 40, "def b(): pass"),
+    ]
+    matches[0]["metadata"].update({"source_id": "s1", "source_title": "nitish-creat/RepoGpt", "source_type": "repo"})
+    matches[1]["metadata"].update({"source_id": "s1", "source_title": "nitish-creat/RepoGpt", "source_type": "repo"})
+
+    file_index = {
+        "repogpt-backend/app/services/retrieval.py": {
+            "source_id": "s1",
+            "source_title": "nitish-creat/RepoGpt",
+            "source_type": "repo",
+            "line_count": 120,
+        },
+        "Arrays/TwoSum.cpp": {
+            "source_id": "s1",
+            "source_title": "nitish-creat/RepoGpt",
+            "source_type": "repo",
+            "line_count": 50,
+        },
+    }
+
+    # 1. Normalization (backslash, ./, source-title prefix, case) + single-line :line + comma-bundled
+    ans_norm = (
+        "Check [source: nitish-creat/RepoGpt:./repogpt-backend\\app\\services\\RETRIEVAL.py:5], "
+        "[source: nitish-creat/RepoGpt/repogpt-backend/app/services/retrieval.py:10-12]."
+    )
+    cits, ver = _resolve_citations(ans_norm, matches, file_index=file_index, source_titles=["nitish-creat/RepoGpt"])
+    assert ver["verified"] is True
+    assert ver["tier"] == "verified"
+    assert len(cits) == 2
+    assert all(c["tier"] == "verified" for c in cits)
+
+    # 2. Cross-chunk span (lines 15-30 across [1-20] and [21-40]) + real unretrieved file -> tier='exists'
+    ans_exists = (
+        "See [source: repogpt-backend/app/services/retrieval.py:15-30, Arrays/TwoSum.cpp:1-20]."
+    )
+    cits_ex, ver_ex = _resolve_citations(ans_exists, matches, file_index=file_index)
+    assert ver_ex["verified"] is False
+    assert ver_ex["tier"] == "exists"
+    assert ver_ex["reason"] == "found_in_repo"
+    assert ver_ex["counts"] == {"verified": 0, "exists": 2, "fabricated": 0}
+    assert all(c["tier"] == "exists" and c["source_id"] == "s1" for c in cits_ex)
+
+    # 3. Truly invented path + real file with out-of-range lines -> tier='fabricated'
+    ans_fab = (
+        "See [source: Arrays/TwoSum.cpp:1-999] and [source: ghost/missing.py:1-5]."
+    )
+    cits_fab, ver_fab = _resolve_citations(ans_fab, matches, file_index=file_index)
+    assert ver_fab["verified"] is False
+    assert ver_fab["tier"] == "fabricated"
+    assert ver_fab["reason"] == "fabricated_citation"
+    assert ver_fab["counts"] == {"verified": 0, "exists": 0, "fabricated": 2}
+    assert all(c["tier"] == "fabricated" and c["source_id"] is None for c in cits_fab)

@@ -15,6 +15,7 @@ from app.db.repositories import (
     create_message,
     get_daily_queries,
     get_notebook,
+    get_source_file_line_index,
     increment_daily_usage,
     list_active_sources,
     list_messages,
@@ -113,13 +114,17 @@ def chat_with_notebook(
             all(s.type == "document" for s in active_sources)
             or (targeted_source is not None and targeted_source.get("type") == "document" and targeted_source.get("mode") == "restricted")
         )
+        sources_for_chat = search_res["active_sources"] or active_sources
         result = answer_from_matches(
             matches,
             payload.question,
             is_document=is_document_only,
             history=history_dicts,
-            available_sources=search_res["active_sources"] or active_sources,
+            available_sources=sources_for_chat,
             targeted_source=targeted_source,
+            file_index_loader=lambda paths: get_source_file_line_index(
+                db, current_user.id, sources_for_chat, paths
+            ),
         )
     except EmbeddingMismatchError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
