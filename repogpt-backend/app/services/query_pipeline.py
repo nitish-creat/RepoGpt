@@ -24,6 +24,7 @@ GUIDELINES:
 5. If the user asks for a specific internal fact inside the repo (e.g. a config value or file) that is not in the context, clearly say you don't see that specific detail in the retrieved chunks rather than guessing.
 6. If the user asks to see code or "how does X work" and matching code exists in CONTEXT, include the relevant code snippet in a code block.
 7. If the question is broad (e.g. "tell me about this repo"), synthesize across all provided files into a coherent overview.
+8. Explicitly name which source from "Sources in this notebook:" each answer comes from. If none of the notebook's sources contain the requested information, state which sources were checked and say that none of them has that information.
 """
 
 DOCUMENT_SYSTEM_PROMPT = """You are RepoGPT Document Assistant, an intelligent AI assistant helping a user read, analyze, and discuss an uploaded document.
@@ -35,10 +36,44 @@ GUIDELINES:
 4. For related or general outside questions (not literally written inside the document), answer helpfully using your general knowledge, clearly distinguishing general advice from what is stated in the document (do not invent [source: ...] tags for general knowledge).
 5. If the user asks for a specific private fact inside the document that is genuinely missing from CONTEXT, say you don't see that detail in the document rather than guessing.
 6. If the question is broad (e.g. "summarize this document"), synthesize across the provided pages into a coherent overview.
+7. Explicitly name which source from "Sources in this notebook:" each answer comes from. If none of the notebook's sources contain the requested information, state which sources were checked and say that none of them has that information.
 """
 
 
-def _assemble_context(matches: list[dict]) -> str:
+def _format_sources_catalog(
+    available_sources: list | None,
+    targeted_source: dict | None = None,
+) -> str:
+    if not available_sources:
+        return ""
+    target_id = str(targeted_source.get("id", "")) if isinstance(targeted_source, dict) else ""
+    lines = ["Sources in this notebook:"]
+    for src in available_sources:
+        src_type = getattr(src, "type", None) or (src.get("type") if isinstance(src, dict) else "source")
+        title = getattr(src, "title", None) or (src.get("title") if isinstance(src, dict) else "unknown")
+        stats = getattr(src, "stats", None) if not isinstance(src, dict) else src.get("stats")
+        stats = stats if isinstance(stats, dict) else {}
+        src_id = str(getattr(src, "id", None) or (src.get("id") if isinstance(src, dict) else ""))
+
+        count_label = ""
+        if src_type == "document" and stats.get("pages"):
+            n = int(stats["pages"])
+            count_label = f" ({n} {'page' if n == 1 else 'pages'})"
+        elif src_type == "repo" and stats.get("files"):
+            n = int(stats["files"])
+            count_label = f" ({n} {'file' if n == 1 else 'files'})"
+
+        tag = " (targeted)" if target_id and src_id == target_id else ""
+        lines.append(f"- [{src_type}] {title}{count_label}{tag}")
+    return "\n".join(lines)
+
+
+def _assemble_context(
+    matches: list[dict],
+    *,
+    available_sources: list | None = None,
+    targeted_source: dict | None = None,
+) -> str:
     """
     Phase 9: Turns raw search matches into a labeled context block the
     LLM can cite from. Each chunk is tagged with its file path + line
@@ -47,8 +82,9 @@ def _assemble_context(matches: list[dict]) -> str:
     When multi-source metadata includes a source_title, prepends a Source
     header so identical file paths across different sources stay distinct.
     """
+    catalog = _format_sources_catalog(available_sources, targeted_source=targeted_source)
     parts = []
-    total_chars = 0
+    total_chars = len(catalog)
     budget = settings.effective_max_context_chars
     for m in matches:
         meta = m["metadata"]
@@ -60,7 +96,10 @@ def _assemble_context(matches: list[dict]) -> str:
             break
         parts.append(block)
         total_chars += len(block)
-    return "\n\n---\n\n".join(parts)
+    chunks_block = "\n\n---\n\n".join(parts)
+    if catalog:
+        return f"{catalog}\n\n{chunks_block}" if chunks_block else catalog
+    return chunks_block
 
 
 def _format_history(history: list[dict] | None, max_chars: int = 2000) -> str:
@@ -238,6 +277,8 @@ def answer_from_matches(
     *,
     is_document: bool = False,
     history: list[dict] | None = None,
+    available_sources: list | None = None,
+    targeted_source: dict | None = None,
 ) -> dict:
     """
     Runs Phase 9 (context assembly) -> Phase 10 (llm.generate) ->
@@ -254,9 +295,14 @@ def answer_from_matches(
             "sources": [],
             "citations": [],
             "verification": {"verified": True, "reason": "no_matches", "detail": None},
+            "targeted_source": targeted_source,
         }
 
-    context = _assemble_context(matches)
+    context = _assemble_context(
+        matches,
+        available_sources=available_sources,
+        targeted_source=targeted_source,
+    )
     answer = _call_llm(question, context, is_document=is_document, history=history)
     verification = _verify_citations(answer, matches)
     citations = _extract_verified_citations(answer, matches)
@@ -275,4 +321,5 @@ def answer_from_matches(
         ],
         "citations": citations,
         "verification": verification,
+        "targeted_source": targeted_source,
     }

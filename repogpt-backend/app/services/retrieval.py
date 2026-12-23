@@ -2,17 +2,20 @@
 pgvector-backed retrieval service for notebook workspaces.
 
 Searches only chunks belonging to the authenticated user's notebook whose
-sources have enabled=True and status='ready'. Applies code-vs-doc filtering,
-number-match boosting, overview bypass, and manifest handling, and enforces a
-per-source diversity cap (<=60% when >1 sources are enabled) plus embedding model
-and dimension (768) guards.
+sources have enabled=True and status='ready'. Applies:
+- fuzzy source-mention routing (restricts on high-confidence match, boosts on medium),
+- narrow overview bypass (only generic repo/notebook overviews without entities or
+  specific question words),
+- per-source diversity guarantee (`min_per_source`) alongside the 60% cap,
+- code-vs-doc filtering, number-match boosting, and embedding model/dim (768) guards.
 """
 
+from difflib import SequenceMatcher
 import logging
 import math
 import re
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -26,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 _NUMBER_PATTERN = re.compile(r"\b\d{2,5}\b")
 _NUMBER_MATCH_BOOST = 0.5
+_SOURCE_MENTION_BOOST = 0.45
 RAW_BLOCK_PENALTY = 0.08
 
 _CODE_INTENT_WORDS = (
@@ -33,15 +37,46 @@ _CODE_INTENT_WORDS = (
     "snippet", "how does", "how is", "show me", "write", "logic",
 )
 
-_OVERVIEW_INTENT_WORDS = (
-    "overview", "tell me about", "what does this", "what is this",
-    "explain this repo", "explain the repo", "about this repo",
-    "about this project", "summarize", "summary", "how many",
-    "what problems", "what files", "structure of", "all the",
-    "list all", "list the",
-    "is there", "are there", "does this repo", "does this project",
-    "which files", "any file", "any notebook", "how many files",
-    "how many problems", "what kind of files", "what type of files",
+_SUMMARY_WORDS = re.compile(r"\b(?:overview|summarize|summarise|summary)\b")
+
+_GENERIC_SOURCE_STOPWORDS = frozenset(
+    {
+        "the", "this", "that", "these", "those", "with", "from", "about",
+        "tell", "give", "show", "explain", "what", "does", "have", "into",
+        "repo", "repository", "project", "code", "codebase", "app", "api",
+        "doc", "docs", "document", "documents", "file", "files", "pdf",
+        "docx", "txt", "md", "notebook", "source", "sources", "data",
+        "summary", "summarize", "summarise", "overview", "download",
+    }
+)
+
+_DOC_CUE_RE = re.compile(
+    r"\b(?:pdf|docx|document|doc|invoice|receipt|report|resume|cv)\b"
+)
+
+_NON_OVERVIEW_RE = re.compile(
+    r"\b(?:total|amount|price|cost|tax|subtotal|sum|balance|due|"
+    r"where|how\s+much|how\s+long|how\s+to|how\s+do|how\s+does|"
+    r"which|when|who|whose|why|line|error|bug|fix|value|number|"
+    r"date|name|email|phone|address|invoice|receipt|payment|order|bill|account)\b"
+)
+
+_OVERVIEW_RE = re.compile(
+    r"\b(?:"
+    r"overview|"
+    r"summarize|summarise|summary|"
+    r"what\s+is\s+this\s+(?:repo|repository|project|notebook|codebase)|"
+    r"what\s+does\s+this\s+(?:repo|repository|project|notebook|codebase)\s+(?:do|contain|include|have)|"
+    r"explain\s+this\s+(?:repo|repository|project|notebook|codebase)|"
+    r"about\s+this\s+(?:repo|repository|project|notebook|codebase)|"
+    r"tell\s+me\s+about\s+(?:this|the)\s+(?:repo|repository|project|notebook|codebase)|"
+    r"structure\s+of\s+(?:this\s+|the\s+)?(?:repo|repository|project|notebook|codebase)|"
+    r"how\s+many\s+(?:files|problems|pages|sources)|"
+    r"what\s+files\s+are\s+in|"
+    r"list\s+(?:all\s+|the\s+)?(?:files|sources|problems)|"
+    r"what\s+kind\s+of\s+files|"
+    r"what\s+type\s+of\s+files"
+    r")\b"
 )
 
 
@@ -50,9 +85,166 @@ def _wants_code(query: str) -> bool:
     return any(word in q for word in _CODE_INTENT_WORDS)
 
 
-def _wants_overview(query: str) -> bool:
-    q = query.lower()
-    return any(word in q for word in _OVERVIEW_INTENT_WORDS)
+def _strip_extension(name: str) -> str:
+    return re.sub(r"\.[A-Za-z0-9]{1,6}$", "", name.strip())
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _split_identifier_tokens(text: str) -> list[str]:
+    # Split camelCase / PascalCase and non-alnum delimiters into lowercase tokens
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    return [tok for tok in re.split(r"[^a-zA-Z0-9]+", spaced.lower()) if tok]
+
+
+def _source_name_variants(src: Source) -> tuple[list[str], list[str]]:
+    """
+    Returns (compact_names, distinctive_tokens) derived from a source title.
+    For repos ('owner/repo'), prioritizes the repo segment while also keeping owner/repo.
+    For documents, strips file extensions so 'itemInvoiceDownload.pdf' -> 'iteminvoicedownload'.
+    """
+    title = (src.title or "").strip()
+    if src.type == "repo" and "/" in title:
+        owner, repo = title.split("/", 1)
+        primary_names = [repo, title]
+        raw_tokens = _split_identifier_tokens(repo) + _split_identifier_tokens(owner)
+    else:
+        stem = _strip_extension(title)
+        primary_names = [stem, title]
+        raw_tokens = _split_identifier_tokens(stem)
+
+    compact_names = []
+    for n in primary_names:
+        c = _compact(n)
+        if len(c) >= 3 and c not in compact_names:
+            compact_names.append(c)
+
+    distinct_tokens = [
+        t
+        for t in dict.fromkeys(raw_tokens)
+        if len(t) >= 4 and t not in _GENERIC_SOURCE_STOPWORDS
+    ]
+    return compact_names, distinct_tokens
+
+
+def _match_mentioned_source(
+    query: str,
+    active_sources: list[Source],
+) -> tuple[Optional[Source], Optional[str]]:
+    """
+    Fuzzy-matches `query` against enabled source titles/filenames.
+    Returns `(source, confidence)` where confidence is:
+    - 'high': confident match -> restrict retrieval to that source
+    - 'medium': partial/ambiguous match -> strongly boost that source
+    - None: no specific source mentioned
+    """
+    if not active_sources or not query:
+        return None, None
+
+    q_lower = query.lower()
+    raw_words = [w for w in re.split(r"[^a-z0-9]+", q_lower) if w]
+    q_tokens = [
+        w
+        for w in raw_words
+        if len(w) >= 3 and w not in _GENERIC_SOURCE_STOPWORDS
+    ]
+    q_bigrams = [
+        raw_words[i] + raw_words[i + 1]
+        for i in range(len(raw_words) - 1)
+        if len(raw_words[i] + raw_words[i + 1]) >= 5
+    ]
+    search_terms = list(dict.fromkeys(q_tokens + q_bigrams))
+
+    scored: list[tuple[float, Source]] = []
+    for src in active_sources:
+        compact_names, distinct_tokens = _source_name_variants(src)
+        best = 0.0
+        title_lower = (src.title or "").lower()
+        stem_lower = _strip_extension(title_lower)
+
+        # Full filename/title verbatim match
+        if len(stem_lower) >= 4 and stem_lower in q_lower:
+            best = max(best, 1.0)
+        if src.type == "repo" and "/" in title_lower:
+            repo_lower = title_lower.split("/", 1)[1]
+            if len(repo_lower) >= 4 and re.search(rf"\b{re.escape(repo_lower)}\b", q_lower):
+                best = max(best, 1.0)
+
+        for term in search_terms:
+            for cname in compact_names:
+                if term == cname and len(term) >= 4:
+                    best = max(best, 1.0)
+                elif len(term) >= 5 and (cname.startswith(term) or term in cname):
+                    best = max(best, 0.92)
+                elif len(cname) >= 5 and cname in term and len(cname) / max(1, len(term)) >= 0.5:
+                    best = max(best, 0.88)
+                elif len(term) >= 6 and len(cname) >= 6:
+                    # Typo tolerance against the full name or same-length prefix
+                    ratio_full = SequenceMatcher(None, term, cname).ratio()
+                    ratio_pref = SequenceMatcher(None, term, cname[: len(term)]).ratio()
+                    if max(ratio_full, ratio_pref) >= 0.84:
+                        best = max(best, 0.82)
+
+            for dtok in distinct_tokens:
+                if term == dtok:
+                    best = max(best, 0.72)
+                elif len(term) >= 5 and (dtok.startswith(term) or term.startswith(dtok)):
+                    best = max(best, 0.68)
+
+        if best > 0.0:
+            scored.append((best, src))
+
+    if scored:
+        scored.sort(key=lambda item: item[0], reverse=True)
+        top_score, top_src = scored[0]
+        second_score = scored[1][0] if len(scored) > 1 else 0.0
+        # Clearly unique winner
+        if top_score >= 0.82 and (top_score - second_score) >= 0.12:
+            return top_src, "high"
+        if top_score >= 0.68 and (top_score - second_score) >= 0.10:
+            # Partial distinctive token like "invoice" matching only one document
+            if top_src.type == "document":
+                return top_src, "high"
+            return top_src, "medium"
+        if top_score >= 0.68 and second_score < 0.68:
+            return top_src, "medium"
+
+    # Generic doc cues ("the pdf", "document", "invoice") when only one document source exists
+    doc_sources = [s for s in active_sources if s.type == "document"]
+    if len(doc_sources) == 1 and _DOC_CUE_RE.search(q_lower):
+        doc_src = doc_sources[0]
+        # Explicit format words ("pdf", "docx", "document") confidently target the lone doc;
+        # semantic words like "invoice" not present in filename only boost strongly.
+        if re.search(r"\b(?:pdf|docx|document|doc)\b", q_lower):
+            return doc_src, "high"
+        return doc_src, "medium"
+
+    return None, None
+
+
+def _wants_overview(
+    query: str,
+    *,
+    target_source: Optional[Source] = None,
+) -> bool:
+    """
+    Narrow overview check: only triggers for generic repo/notebook overview or
+    summary queries with NO targeted source/entity and NO specific question words.
+    """
+    if target_source is not None:
+        return False
+    q = query.lower().strip()
+    if not q:
+        return False
+    if _NON_OVERVIEW_RE.search(q):
+        return False
+    return bool(_OVERVIEW_RE.search(q))
+
+
+def _wants_summary(query: str) -> bool:
+    return bool(_SUMMARY_WORDS.search(query.lower()))
 
 
 class EmbeddingMismatchError(ValueError):
@@ -102,26 +294,55 @@ def _apply_per_source_cap(
     *,
     top_k: int,
     num_enabled_sources: int,
+    min_per_source: int = 0,
 ) -> list[dict[str, Any]]:
     """
     Caps each source to <= 60% of top_k results when multiple sources are enabled.
+    When `min_per_source > 0`, reserves up to `min_per_source` top chunks for each
+    source present in `candidates` before filling remaining slots by similarity.
     """
     if num_enabled_sources <= 1 or len(candidates) <= 1:
         return candidates[:top_k]
 
     max_per_source = max(1, math.floor(top_k * 0.6))
-    counts: dict[str, int] = {}
     selected: list[dict[str, Any]] = []
+    selected_ids: set[int] = set()
+    counts: dict[str, int] = {}
 
-    for cand in candidates:
+    if min_per_source > 0:
+        reserve_cap = min(min_per_source, max_per_source)
+        # Iterate sources in order of their best candidate rank
+        by_source: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+        for idx, cand in enumerate(candidates):
+            sid = str(cand["metadata"].get("source_id", ""))
+            by_source.setdefault(sid, []).append((idx, cand))
+
+        for sid, items in by_source.items():
+            for idx, cand in items[:reserve_cap]:
+                if len(selected) >= top_k:
+                    break
+                if counts.get(sid, 0) >= max_per_source:
+                    break
+                selected.append(cand)
+                selected_ids.add(idx)
+                counts[sid] = counts.get(sid, 0) + 1
+            if len(selected) >= top_k:
+                break
+
+    for idx, cand in enumerate(candidates):
+        if len(selected) >= top_k:
+            break
+        if idx in selected_ids:
+            continue
         sid = str(cand["metadata"].get("source_id", ""))
         if counts.get(sid, 0) >= max_per_source:
             continue
         selected.append(cand)
+        selected_ids.add(idx)
         counts[sid] = counts.get(sid, 0) + 1
-        if len(selected) >= top_k:
-            break
 
+    if min_per_source > 0:
+        selected.sort(key=lambda c: c["similarity"], reverse=True)
     return selected
 
 
@@ -134,66 +355,108 @@ def _overview_search(
     top_k: int,
 ) -> list[dict[str, Any]]:
     """
-    Pulls doc/manifest chunks (with non-doc fallback per source if a repo has
-    zero docs) sorted with manifests first and balanced across enabled sources.
+    Overview mode: gives documents their full small content (within budget)
+    plus manifest + README/doc chunks for repos (with non-doc fallback when a
+    repo has zero docs), balanced inside a total character budget so tiny docs
+    are never drowned out by large repo manifests.
     """
-    source_map = {s.id: s for s in active_sources}
-    active_ids = list(source_map.keys())
+    total_budget = max(4000, int(settings.effective_max_context_chars))
+    num_sources = len(active_sources)
+    per_source_budget = max(2000, total_budget // max(1, num_sources))
 
-    doc_stmt = (
-        select(ChunkRecord)
-        .where(
-            ChunkRecord.user_id == user_id,
-            ChunkRecord.notebook_id == notebook_id,
-            ChunkRecord.source_id.in_(active_ids),
-            ChunkRecord.is_doc.is_(True),
-        )
-        .order_by(ChunkRecord.file_path.asc(), ChunkRecord.start_line.asc())
-    )
-    rows = list(db.scalars(doc_stmt).all())
-
-    represented_sources = {r.source_id for r in rows}
-    missing_sources = [sid for sid in active_ids if sid not in represented_sources]
-    if missing_sources:
-        fallback_stmt = (
-            select(ChunkRecord)
-            .where(
-                ChunkRecord.user_id == user_id,
-                ChunkRecord.notebook_id == notebook_id,
-                ChunkRecord.source_id.in_(missing_sources),
+    per_source_matches: list[list[dict[str, Any]]] = []
+    for src in active_sources:
+        if src.type == "document":
+            stmt = (
+                select(ChunkRecord)
+                .where(
+                    ChunkRecord.user_id == user_id,
+                    ChunkRecord.notebook_id == notebook_id,
+                    ChunkRecord.source_id == src.id,
+                )
+                .order_by(ChunkRecord.start_line.asc(), ChunkRecord.file_path.asc())
             )
-            .order_by(ChunkRecord.file_path.asc(), ChunkRecord.start_line.asc())
-            .limit(40)
-        )
-        rows.extend(db.scalars(fallback_stmt).all())
+            src_rows = list(db.scalars(stmt).all())
+            doc_cap = max(per_source_budget, 6000) if num_sources > 1 else total_budget
+        else:
+            stmt = (
+                select(ChunkRecord)
+                .where(
+                    ChunkRecord.user_id == user_id,
+                    ChunkRecord.notebook_id == notebook_id,
+                    ChunkRecord.source_id == src.id,
+                    ChunkRecord.is_doc.is_(True),
+                )
+                .order_by(ChunkRecord.file_path.asc(), ChunkRecord.start_line.asc())
+            )
+            src_rows = list(db.scalars(stmt).all())
+            if not src_rows:
+                fallback_stmt = (
+                    select(ChunkRecord)
+                    .where(
+                        ChunkRecord.user_id == user_id,
+                        ChunkRecord.notebook_id == notebook_id,
+                        ChunkRecord.source_id == src.id,
+                    )
+                    .order_by(ChunkRecord.file_path.asc(), ChunkRecord.start_line.asc())
+                    .limit(10)
+                )
+                src_rows = list(db.scalars(fallback_stmt).all())
+            doc_cap = per_source_budget
 
-    matches = [
-        _chunk_to_match(
-            r,
-            source_map[r.source_id],
-            distance=0.0,
-            similarity=1.0,
-        )
-        for r in rows
-        if r.source_id in source_map
-    ]
+        src_matches = [
+            _chunk_to_match(r, src, distance=0.0, similarity=1.0)
+            for r in src_rows
+        ]
+        if src.type == "repo":
+            src_matches.sort(
+                key=lambda c: (
+                    not c["metadata"].get("is_manifest", False),
+                    "readme" not in c["metadata"]["file_path"].lower(),
+                    c["metadata"]["file_path"],
+                    int(c["metadata"]["start_line"]),
+                )
+            )
 
-    matches.sort(
+        kept_src: list[dict[str, Any]] = []
+        used = 0
+        for m in src_matches:
+            m_len = len(m["text"])
+            if used + m_len > doc_cap and kept_src:
+                break
+            kept_src.append(m)
+            used += m_len
+        if kept_src:
+            per_source_matches.append(kept_src)
+
+    # Interleave docs before repos so small documents always enter total_budget
+    # before large repo manifests can exhaust it.
+    per_source_matches.sort(
+        key=lambda lst: lst[0]["metadata"].get("source_type") != "document"
+    )
+    combined: list[dict[str, Any]] = []
+    used_total = 0
+    max_len = max((len(lst) for lst in per_source_matches), default=0)
+    for round_idx in range(max_len):
+        for lst in per_source_matches:
+            if round_idx >= len(lst):
+                continue
+            cand = lst[round_idx]
+            cand_len = len(cand["text"])
+            if used_total + cand_len > total_budget and combined:
+                continue
+            combined.append(cand)
+            used_total += cand_len
+
+    combined.sort(
         key=lambda c: (
+            c["metadata"].get("source_type") != "document",
             not c["metadata"].get("is_manifest", False),
             c["metadata"]["file_path"],
             int(c["metadata"]["start_line"]),
         )
     )
-
-    if len(active_sources) > 1:
-        overview_cap = max(len(matches), top_k * 2)
-        return _apply_per_source_cap(
-            matches,
-            top_k=min(len(matches), max(top_k, overview_cap)),
-            num_enabled_sources=len(active_sources),
-        )
-    return matches
+    return combined
 
 
 def _vector_search_postgres(
@@ -277,20 +540,57 @@ def _vector_search_sqlite(
     return scored[:fetch_k]
 
 
-def search(
+def _run_vector_query(
+    db: Session,
+    *,
+    dialect: str,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    active_ids: list[uuid.UUID],
+    source_map: dict[uuid.UUID, Source],
+    query_vector: list[float],
+    fetch_k: int,
+) -> list[dict[str, Any]]:
+    if dialect == "postgresql":
+        return _vector_search_postgres(
+            db,
+            user_id=user_id,
+            notebook_id=notebook_id,
+            active_ids=active_ids,
+            source_map=source_map,
+            query_vector=query_vector,
+            fetch_k=fetch_k,
+        )
+    return _vector_search_sqlite(
+        db,
+        user_id=user_id,
+        notebook_id=notebook_id,
+        active_ids=active_ids,
+        source_map=source_map,
+        query_vector=query_vector,
+        fetch_k=fetch_k,
+    )
+
+
+def search_with_metadata(
     db: Session,
     user_id: uuid.UUID,
     notebook_id: uuid.UUID,
     query: str,
     top_k: int = 8,
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
     """
-    Retrieves the top_k most relevant chunks inside user's notebook from enabled,
-    ready sources using pgvector cosine search (Postgres) or cosine fallback (SQLite).
+    Retrieves relevant chunks inside user's notebook from enabled, ready sources
+    and returns `{matches, active_sources, targeted_source, mode}`.
     """
     active_sources = list_active_sources(db, user_id, notebook_id)
     if not active_sources:
-        return []
+        return {
+            "matches": [],
+            "active_sources": [],
+            "targeted_source": None,
+            "mode": "empty",
+        }
 
     expected_model = get_active_embedding_model_name()
     matching_sources: list[Source] = []
@@ -314,13 +614,43 @@ def search(
         )
         active_sources = matching_sources
 
+    target_source, target_confidence = _match_mentioned_source(query, active_sources)
+    targeted_meta = (
+        {
+            "id": str(target_source.id),
+            "title": target_source.title,
+            "type": target_source.type,
+            "confidence": target_confidence,
+            "mode": "restricted" if target_confidence == "high" else "boosted",
+        }
+        if target_source is not None
+        else None
+    )
+
+    # Single-source summary request (e.g. "summarize the pdf") pulls that source's full small content
+    if target_source is not None and target_confidence == "high" and _wants_summary(query):
+        targeted_overview = _overview_search(
+            db,
+            user_id=user_id,
+            notebook_id=notebook_id,
+            active_sources=[target_source],
+            top_k=top_k,
+        )
+        if targeted_overview:
+            return {
+                "matches": targeted_overview,
+                "active_sources": active_sources,
+                "targeted_source": targeted_meta,
+                "mode": "targeted_overview",
+            }
+
     query_vector = embed_text(query)
     if len(query_vector) != settings.embedding_dimension:
         raise EmbeddingMismatchError(
             f"Query embedding dimension {len(query_vector)} does not match expected {settings.embedding_dimension}."
         )
 
-    if _wants_overview(query):
+    if _wants_overview(query, target_source=target_source):
         overview = _overview_search(
             db,
             user_id=user_id,
@@ -329,42 +659,70 @@ def search(
             top_k=top_k,
         )
         if overview:
-            return overview
+            return {
+                "matches": overview,
+                "active_sources": active_sources,
+                "targeted_source": None,
+                "mode": "overview",
+            }
 
-    source_map = {s.id: s for s in active_sources}
+    restricted = target_source is not None and target_confidence == "high"
+    search_sources = [target_source] if restricted else active_sources
+    source_map = {s.id: s for s in search_sources}
     active_ids = list(source_map.keys())
 
     query_numbers = _NUMBER_PATTERN.findall(query)
-    base_k = max(top_k * 3, 20) if len(active_sources) > 1 else max(top_k * 2, 10)
+    base_k = max(top_k * 3, 20) if len(search_sources) > 1 else max(top_k * 2, 10)
     fetch_k = base_k if not query_numbers else max(base_k, 40)
 
     bind = db.get_bind()
     dialect = bind.dialect.name if bind is not None else "sqlite"
-    if dialect == "postgresql":
-        candidates = _vector_search_postgres(
-            db,
-            user_id=user_id,
-            notebook_id=notebook_id,
-            active_ids=active_ids,
-            source_map=source_map,
-            query_vector=query_vector,
-            fetch_k=fetch_k,
-        )
-    else:
-        candidates = _vector_search_sqlite(
-            db,
-            user_id=user_id,
-            notebook_id=notebook_id,
-            active_ids=active_ids,
-            source_map=source_map,
-            query_vector=query_vector,
-            fetch_k=fetch_k,
-        )
+    candidates = _run_vector_query(
+        db,
+        dialect=dialect,
+        user_id=user_id,
+        notebook_id=notebook_id,
+        active_ids=active_ids,
+        source_map=source_map,
+        query_vector=query_vector,
+        fetch_k=fetch_k,
+    )
+
+    min_per_source = 0
+    if not restricted and len(search_sources) > 1:
+        min_per_source = max(1, min(2, top_k // len(search_sources)))
+        # Ensure tiny sources (e.g. a 3-chunk PDF) aren't squeezed out of global fetch_k
+        present_ids = {str(c["metadata"].get("source_id", "")) for c in candidates}
+        for src in search_sources:
+            if str(src.id) not in present_ids:
+                extra = _run_vector_query(
+                    db,
+                    dialect=dialect,
+                    user_id=user_id,
+                    notebook_id=notebook_id,
+                    active_ids=[src.id],
+                    source_map={src.id: src},
+                    query_vector=query_vector,
+                    fetch_k=min_per_source,
+                )
+                candidates.extend(extra)
 
     if not candidates:
-        return []
+        return {
+            "matches": [],
+            "active_sources": active_sources,
+            "targeted_source": targeted_meta,
+            "mode": "targeted" if restricted else "vector",
+        }
 
-    has_repo_sources = any(s.type == "repo" for s in active_sources)
+    # Medium-confidence mention: strongly boost the matched source
+    if target_source is not None and not restricted:
+        target_id_str = str(target_source.id)
+        for c in candidates:
+            if str(c["metadata"].get("source_id", "")) == target_id_str:
+                c["similarity"] += _SOURCE_MENTION_BOOST
+
+    has_repo_sources = any(s.type == "repo" for s in search_sources)
 
     if query_numbers and has_repo_sources:
         for c in candidates:
@@ -393,8 +751,34 @@ def search(
                 c["similarity"] -= RAW_BLOCK_PENALTY
 
     candidates.sort(key=lambda c: c["similarity"], reverse=True)
-    return _apply_per_source_cap(
+    matches = _apply_per_source_cap(
         candidates,
         top_k=top_k,
-        num_enabled_sources=len(active_sources),
+        num_enabled_sources=len(search_sources),
+        min_per_source=min_per_source,
     )
+    return {
+        "matches": matches,
+        "active_sources": active_sources,
+        "targeted_source": targeted_meta,
+        "mode": "targeted" if restricted else "vector",
+    }
+
+
+def search(
+    db: Session,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    query: str,
+    top_k: int = 8,
+) -> list[dict[str, Any]]:
+    """
+    Backwards-compatible wrapper returning only the ranked chunk matches.
+    """
+    return search_with_metadata(
+        db,
+        user_id,
+        notebook_id,
+        query,
+        top_k=top_k,
+    )["matches"]

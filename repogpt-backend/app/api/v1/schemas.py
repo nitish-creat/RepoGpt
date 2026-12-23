@@ -219,3 +219,5 @@ class ChatQueryResponse(BaseModel):
     answer: str
     citations: list[dict[str, Any]]
     verification: dict[str, Any]
+    targeted_source: Optional[dict[str, Any]] = None
+    retrieval_mode: Optional[str] = None

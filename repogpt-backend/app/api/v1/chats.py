@@ -22,7 +22,7 @@ from app.db.repositories import (
 from app.db.session import get_db
 from app.services.llm import LLMConfigError, LLMRateLimitError, LLMUnavailableError
 from app.services.query_pipeline import answer_from_matches
-from app.services.retrieval import EmbeddingMismatchError, search
+from app.services.retrieval import EmbeddingMismatchError, search_with_metadata
 
 router = APIRouter(tags=["v1-chats"])
 
@@ -99,19 +99,27 @@ def chat_with_notebook(
     history_dicts = [t.model_dump(exclude_none=True) for t in payload.history] if payload.history else None
 
     try:
-        matches = search(
+        search_res = search_with_metadata(
             db,
             current_user.id,
             notebook_id,
             payload.question,
             top_k=payload.top_k,
         )
-        is_document_only = all(s.type == "document" for s in active_sources)
+        matches = search_res["matches"]
+        targeted_source = search_res["targeted_source"]
+        retrieval_mode = search_res["mode"]
+        is_document_only = (
+            all(s.type == "document" for s in active_sources)
+            or (targeted_source is not None and targeted_source.get("type") == "document" and targeted_source.get("mode") == "restricted")
+        )
         result = answer_from_matches(
             matches,
             payload.question,
             is_document=is_document_only,
             history=history_dicts,
+            available_sources=search_res["active_sources"] or active_sources,
+            targeted_source=targeted_source,
         )
     except EmbeddingMismatchError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -153,4 +161,6 @@ def chat_with_notebook(
         answer=result["answer"],
         citations=result["citations"],
         verification=result["verification"],
+        targeted_source=targeted_source,
+        retrieval_mode=retrieval_mode,
     )
