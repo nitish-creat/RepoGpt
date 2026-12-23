@@ -142,6 +142,71 @@ describe("SourcesPane", () => {
     expect(html).toContain("180/30,000 chunks");
     expect(html).toContain("overflow-y-auto");
   });
+
+  it("renders chunk-cap truncation note when chunks_truncated is true", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SourcesPane, {
+        sources: [
+          {
+            id: "s-cap",
+            type: "repo",
+            title: "org/huge",
+            status: "ready",
+            progress: 100,
+            enabled: true,
+            stats: {
+              files: 1622,
+              chunks: 2500,
+              chunks_truncated: true,
+              note: "Indexed 1622 of 2107 files, chunk cap reached (2500/3699 chunks)",
+            },
+          },
+        ],
+        loading: false,
+        error: "",
+        actionError: "",
+        isVisibleOnMobile: true,
+      })
+    );
+    expect(html).toContain("Indexed 1622 of 2107 files, chunk cap reached");
+  });
+
+  it("renders calm Found in repo badge for tier=exists citations", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ChatPane, {
+        messages: [
+          {
+            id: "m-exists",
+            role: "assistant",
+            content: "Also see Graph/BFS.cpp.",
+            verification: { verified: false, tier: "exists", reason: "found_in_repo" },
+            citations: [
+              {
+                source_id: "s-1",
+                source_title: "org/huge",
+                source_type: "repo",
+                file_path: "Graph/BFS.cpp",
+                start_line: 1,
+                end_line: 15,
+                verified: false,
+                tier: "exists",
+              },
+            ],
+          },
+        ],
+        loading: false,
+        error: "",
+        chatError: null,
+        sending: false,
+        hasActiveSources: true,
+        multiSourceEnabled: false,
+        isVisibleOnMobile: true,
+      })
+    );
+    expect(html).toContain("Found in repo");
+    expect(html).not.toContain("Unverified citations");
+    expect(html).toContain("Graph/BFS.cpp:1-15");
+  });
 });
 
 describe("ChatPane", () => {
