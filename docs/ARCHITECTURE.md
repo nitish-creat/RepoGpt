@@ -10,7 +10,7 @@
 - Backend routes: `/api/v1/me`, `/api/v1/notebooks`, `/api/v1/sources` (`ingest/repo`, `ingest/document`, `{source_id}/status` with `stage` and `queued_position`, `{source_id}/file`, `{source_id}` DELETE), `/api/v1/notebooks/{id}/chat`, `/api/v1/notebooks/{id}/notes`, plus `GET /api/llm/status`, `GET /health`, `GET /ready`.
 - Services: `repo_clone.shallow_clone_to_path`, `file_filter` (skips vendor/minified/generated/lock/data/oversized files), `ast_parser`, `chunker` (with `dedupe_and_cap_chunks`), `document_loader`, `embeddings` (`local` CPU/CUDA with `EMBEDDING_DEVICE=auto|cpu|cuda` & `max_seq_length=256` length-bucketing, or optional `gemini` `gemini-embedding-001` at 768 dims), `notebook_ingest` (bounded `INGEST_MAX_CONCURRENCY=2` thread pool, fair serialized embedding slices, batched DB bulk inserts, startup sweep & stale-job timeout), `retrieval` (pgvector cosine + mismatched-model skip/guard + heuristics), `query_pipeline`, `llm` (`ollama|gemini|groq` + fallback).
 - Frontend: Supabase GitHub OAuth (`/login`, `/auth/callback`), Next.js `proxy.js` protecting `/app/**`, `/app` notebooks dashboard, and `/app/notebooks/[id]` 3-pane workspace (concurrent Sources + parallel `useSourcePolling` + `Queued` / `Processing (stage, %)` chips, Chat Q&A + clickable citations + `CitationDrawer`, Studio notes).
-- CORS uses configurable `CORS_ORIGINS` (`http://localhost:3000` default). Ingestion runs concurrently in a bounded background worker pool up to `MAX_ACTIVE_JOBS_PER_USER=5`.
+- CORS uses configurable `CORS_ORIGINS` (`http://localhost:3000` default). Ingestion runs concurrently in a bounded background worker pool (`INGEST_MAX_CONCURRENCY=2`) up to `MAX_ACTIVE_JOBS_PER_USER=8`, with quotas `MAX_SOURCES_PER_NOTEBOOK=15`, `MAX_SOURCES_PER_USER=60`, `MAX_CHUNKS_PER_USER=30000`, and `MIN_SOURCE_SIMILARITY=0.28` for multi-source diversity reservations.
 
 ## 2. Target concept
 ```
@@ -112,7 +112,7 @@ Keep: chunker, ast_parser, file_filter, query_pipeline (citation verify), llm.py
 1. **Embeddings in production:** keep local mpnet (needs ≥1–2 GB RAM host) vs Gemini embeddings (different dimension → re-embed, pricing unverified) — decide on Day 3.
 2. **Backend host:** Render / Fly / Railway (Docker) — pick by free-tier RAM + persistent needs.
 3. **Privacy copy:** free Gemini tier may use data for product improvement → show a notice in the UI; offer local-only mode in README.
-4. Limits (proposed): ≤5 sources/notebook, ≤10 notebooks/user, repo ≤ 50 MB / 2,000 text files, doc ≤ 10 MB, public `github.com` URLs only.
+4. Limits (current defaults): ≤15 sources/notebook (`MAX_SOURCES_PER_NOTEBOOK`), ≤8 concurrent active jobs/user (`MAX_ACTIVE_JOBS_PER_USER`, `INGEST_MAX_CONCURRENCY=2`), ≤60 sources/user (`MAX_SOURCES_PER_USER`), ≤30,000 chunks/user (`MAX_CHUNKS_PER_USER`), ≤10 notebooks/user, repo ≤ 50 MB / 2,000 text files, doc ≤ 10 MB, public `github.com` URLs only.
 
 ## 12. Non-negotiables
 Per-user isolation tests · no secrets in repo/logs/frontend · citations verified server-side · all long work async with status · every LLM call through `llm.generate` · build + tests green before each push.
