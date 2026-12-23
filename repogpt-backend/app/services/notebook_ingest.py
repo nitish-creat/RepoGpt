@@ -10,10 +10,12 @@ chunks cleanly, and writes files + chunks via batched bulk DB inserts.
 from concurrent.futures import Future, ThreadPoolExecutor
 import contextlib
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
+import struct
 import tempfile
 import threading
 import time
@@ -21,7 +23,7 @@ from typing import Callable, Optional
 from urllib.parse import urlsplit
 import uuid
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -120,6 +122,9 @@ _owned_source_ids: set[uuid.UUID] = set()
 _waiting_queue: list[uuid.UUID] = []
 _live_stages: dict[uuid.UUID, str] = {}
 _active_started_at: dict[uuid.UUID, float] = {}
+_last_progress_commit: dict[uuid.UUID, tuple[float, str]] = {}
+
+PROGRESS_COMMIT_INTERVAL_SECONDS = 2.0
 
 
 def _get_executor() -> ThreadPoolExecutor:
@@ -153,6 +158,7 @@ def _reset_ingest_coordinator() -> None:
         _waiting_queue.clear()
         _live_stages.clear()
         _active_started_at.clear()
+        _last_progress_commit.clear()
 
 
 def _register_queued_job(source_id: uuid.UUID, job_id: uuid.UUID) -> None:
@@ -178,6 +184,7 @@ def _clear_runtime_job(source_id: uuid.UUID, job_id: Optional[uuid.UUID] = None)
             _waiting_queue.remove(source_id)
         _live_stages.pop(source_id, None)
         _active_started_at.pop(source_id, None)
+        _last_progress_commit.pop(source_id, None)
         _owned_source_ids.discard(source_id)
         if job_id is not None:
             _owned_job_ids.discard(job_id)
@@ -324,11 +331,28 @@ def _update_progress(
     stats: Optional[dict] = None,
     embedding_model: Optional[str] = None,
 ) -> bool:
-    if stage is not None:
-        with _state_lock:
+    is_immediate = (
+        source_status is not None
+        or job_status is not None
+        or error is not None
+        or embedding_model is not None
+    )
+    now_mono = time.monotonic()
+    with _state_lock:
+        prev_stage = _live_stages.get(source_id)
+        if stage is not None:
             if source_id in _waiting_queue and stage != "queued":
                 _waiting_queue.remove(source_id)
             _live_stages[source_id] = stage
+        last_entry = _last_progress_commit.get(source_id)
+        stage_changed = stage is not None and stage != prev_stage
+        if (
+            not is_immediate
+            and not stage_changed
+            and last_entry is not None
+            and (now_mono - last_entry[0]) < PROGRESS_COMMIT_INTERVAL_SECONDS
+        ):
+            return True
 
     with _db_write_lock(db):
         src = db.get(Source, source_id)
@@ -361,7 +385,9 @@ def _update_progress(
             job.updated_at = datetime.now(timezone.utc)
 
         db.commit()
-        return True
+    with _state_lock:
+        _last_progress_commit[source_id] = (time.monotonic(), stage or prev_stage or "")
+    return True
 
 
 def _measure_repo_bytes(repo_root: Path) -> int:
@@ -378,12 +404,178 @@ def _measure_repo_bytes(repo_root: Path) -> int:
     return total
 
 
-def _bulk_insert_objects(db: Session, objects: list) -> None:
-    if not objects:
-        return
+def _pg_copy_field(val) -> str:
+    if val is None:
+        return r"\N"
+    if isinstance(val, bool):
+        return "t" if val else "f"
+    if isinstance(val, datetime):
+        return val.isoformat()
+    s = str(val)
+    return (
+        s.replace("\x00", "")
+        .replace("\\", "\\\\")
+        .replace("\t", "\\t")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
+
+
+_PG_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
+_PG_COPY_BIN_HEADER = b"PGCOPY\n\xff\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+
+
+def _pg_bin_field(data: Optional[bytes]) -> bytes:
+    if data is None:
+        return struct.pack(">i", -1)
+    return struct.pack(">i", len(data)) + data
+
+
+def _pg_bin_timestamp(dt: datetime) -> bytes:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    delta = dt.astimezone(timezone.utc) - _PG_EPOCH
+    micros = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+    return struct.pack(">q", micros)
+
+
+def _format_pg_vector_binary(vec: list[float]) -> bytes:
+    return struct.pack(f">HH{len(vec)}f", len(vec), 0, *vec)
+
+
+def _encode_chunk_binary_row(row: dict) -> bytes:
+    parts = [
+        struct.pack(">h", 15),
+        _pg_bin_field(row["id"].bytes),
+        _pg_bin_field(row["source_id"].bytes),
+        _pg_bin_field(row["notebook_id"].bytes),
+        _pg_bin_field(row["user_id"].bytes),
+        _pg_bin_field(row["file_path"].replace("\x00", "").encode("utf-8")),
+        _pg_bin_field(struct.pack(">i", int(row["start_line"]))),
+        _pg_bin_field(struct.pack(">i", int(row["end_line"]))),
+        _pg_bin_field(row["kind"].replace("\x00", "").encode("utf-8")),
+        _pg_bin_field(b"\x01" if row["is_doc"] else b"\x00"),
+        _pg_bin_field(row["name"].replace("\x00", "").encode("utf-8")),
+        _pg_bin_field(row["text"].replace("\x00", "").encode("utf-8")),
+        _pg_bin_field(b"\x01" + json.dumps(row["metadata"], ensure_ascii=False).encode("utf-8")),
+        _pg_bin_field(_format_pg_vector_binary(row["embedding"]) if row["embedding"] is not None else None),
+        _pg_bin_field(_pg_bin_timestamp(row["created_at"])),
+        _pg_bin_field(_pg_bin_timestamp(row["updated_at"])),
+    ]
+    return b"".join(parts)
+
+
+def _bulk_write_source_and_chunks(
+    db: Session,
+    *,
+    source_id: uuid.UUID,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    source_files_rows: list[SourceFile],
+    chunks: list[Chunk],
+    vectors: list[list[float]],
+) -> int:
+    """
+    Atomically verifies per-user chunk quota, clears prior rows for retry
+    idempotency, and writes source_files + chunks using true bulk writes:
+    - PostgreSQL (psycopg3): streamed COPY ... FROM STDIN in ONE transaction
+    - SQLite (tests): SQLAlchemy Core multi-row INSERT
+    """
+    now = datetime.now(timezone.utc)
+    file_dicts = [
+        {
+            "id": sf.id or uuid.uuid4(),
+            "source_id": source_id,
+            "user_id": user_id,
+            "path": sf.path,
+            "language": sf.language,
+            "size": int(sf.size),
+            "content": (sf.content or "").replace("\x00", ""),
+            "created_at": sf.created_at or now,
+            "updated_at": sf.updated_at or now,
+        }
+        for sf in source_files_rows
+    ]
+    chunk_dicts = [
+        {
+            "id": uuid.uuid4(),
+            "source_id": source_id,
+            "notebook_id": notebook_id,
+            "user_id": user_id,
+            "file_path": c.file_path,
+            "start_line": int(c.start_line),
+            "end_line": int(c.end_line),
+            "kind": c.kind,
+            "is_doc": bool(c.metadata.get("is_doc", False)),
+            "name": c.name[:255],
+            "text": c.text.replace("\x00", ""),
+            "metadata": dict(c.metadata or {}),
+            "embedding": vectors[i],
+            "created_at": now,
+            "updated_at": now,
+        }
+        for i, c in enumerate(chunks)
+    ]
+
     with _db_write_lock(db):
-        db.bulk_save_objects(objects)
+        if db.get(Source, source_id) is None:
+            raise _SourceDeletedDuringIngest()
+        existing_user_chunks = count_chunks_for_user(
+            db, user_id, exclude_source_id=source_id
+        )
+        max_user_chunks = int(getattr(settings, "max_chunks_per_user", 30000) or 30000)
+        if existing_user_chunks + len(chunk_dicts) > max_user_chunks:
+            raise IngestLimitError(
+                f"Account storage quota exceeded ({existing_user_chunks + len(chunk_dicts)} > "
+                f"{max_user_chunks} chunks per user). Delete unused sources and retry."
+            )
+
+        db.execute(delete(ChunkRecord).where(ChunkRecord.source_id == source_id))
+        db.execute(delete(SourceFile).where(SourceFile.source_id == source_id))
+
+        bind = db.get_bind()
+        dialect = bind.dialect.name if bind is not None else "sqlite"
+        raw_conn = getattr(db.connection().connection, "driver_connection", None)
+
+        if dialect == "postgresql" and raw_conn is not None and hasattr(raw_conn, "cursor"):
+            with raw_conn.cursor() as cur:
+                if file_dicts:
+                    with cur.copy(
+                        "COPY source_files (id, source_id, user_id, path, language, size, content, created_at, updated_at) FROM STDIN"
+                    ) as copy:
+                        for row in file_dicts:
+                            line = "\t".join(
+                                (
+                                    _pg_copy_field(row["id"]),
+                                    _pg_copy_field(row["source_id"]),
+                                    _pg_copy_field(row["user_id"]),
+                                    _pg_copy_field(row["path"]),
+                                    _pg_copy_field(row["language"]),
+                                    _pg_copy_field(row["size"]),
+                                    _pg_copy_field(row["content"]),
+                                    _pg_copy_field(row["created_at"]),
+                                    _pg_copy_field(row["updated_at"]),
+                                )
+                            ) + "\n"
+                            copy.write(line.encode("utf-8"))
+                if chunk_dicts:
+                    with cur.copy(
+                        "COPY chunks (id, source_id, notebook_id, user_id, file_path, start_line, end_line, kind, is_doc, name, text, metadata, embedding, created_at, updated_at) FROM STDIN WITH (FORMAT BINARY)"
+                    ) as copy:
+                        copy.write(_PG_COPY_BIN_HEADER)
+                        for row in chunk_dicts:
+                            copy.write(_encode_chunk_binary_row(row))
+                        copy.write(struct.pack(">h", -1))
+        else:
+            batch_size = max(1, int(getattr(settings, "db_insert_batch_size", 200) or 200))
+            for start in range(0, len(file_dicts), batch_size):
+                db.execute(insert(SourceFile.__table__), file_dicts[start : start + batch_size])
+            for start in range(0, len(chunk_dicts), batch_size):
+                db.execute(insert(ChunkRecord.__table__), chunk_dicts[start : start + batch_size])
+
         db.commit()
+
+    return len(chunk_dicts)
 
 
 def _embed_and_store_chunks(
@@ -453,68 +645,16 @@ def _embed_and_store_chunks(
     if not _update_progress(db, source_id, job_id, stage="saving", progress=86):
         raise _SourceDeletedDuringIngest()
 
-    # Clear prior rows atomically for retry idempotency after verifying per-user chunk quota
-    with _db_write_lock(db):
-        if db.get(Source, source_id) is None:
-            raise _SourceDeletedDuringIngest()
-        existing_user_chunks = count_chunks_for_user(
-            db, user_id, exclude_source_id=source_id
-        )
-        max_user_chunks = int(getattr(settings, "max_chunks_per_user", 30000) or 30000)
-        if existing_user_chunks + len(chunks) > max_user_chunks:
-            raise IngestLimitError(
-                f"Account storage quota exceeded ({existing_user_chunks + len(chunks)} > "
-                f"{max_user_chunks} chunks per user). Delete unused sources and retry."
-            )
-        db.execute(delete(ChunkRecord).where(ChunkRecord.source_id == source_id))
-        db.execute(delete(SourceFile).where(SourceFile.source_id == source_id))
-        db.commit()
-
-    batch_size = max(1, int(getattr(settings, "db_insert_batch_size", 200) or 200))
-    now = datetime.now(timezone.utc)
-
-    for sf in source_files_rows:
-        if sf.id is None:
-            sf.id = uuid.uuid4()
-        if sf.created_at is None:
-            sf.created_at = now
-        if sf.updated_at is None:
-            sf.updated_at = now
-
-    for start in range(0, len(source_files_rows), batch_size):
-        _check_job_timeout(source_id)
-        _bulk_insert_objects(db, source_files_rows[start : start + batch_size])
-
-    chunk_rows = [
-        ChunkRecord(
-            id=uuid.uuid4(),
-            source_id=source_id,
-            notebook_id=notebook_id,
-            user_id=user_id,
-            file_path=c.file_path,
-            start_line=int(c.start_line),
-            end_line=int(c.end_line),
-            kind=c.kind,
-            is_doc=bool(c.metadata.get("is_doc", False)),
-            name=c.name[:255],
-            text=c.text.replace("\x00", ""),
-            chunk_metadata=dict(c.metadata or {}),
-            embedding=vectors[i],
-            created_at=now,
-            updated_at=now,
-        )
-        for i, c in enumerate(chunks)
-    ]
-
-    total_rows = len(chunk_rows)
-    if total_rows > 0:
-        for start in range(0, total_rows, batch_size):
-            _check_job_timeout(source_id)
-            _bulk_insert_objects(db, chunk_rows[start : start + batch_size])
-            frac = min(1.0, (start + batch_size) / total_rows)
-            pct = 88 + int(frac * 10)
-            if not _update_progress(db, source_id, job_id, stage="saving", progress=pct):
-                raise _SourceDeletedDuringIngest()
+    _check_job_timeout(source_id)
+    total_rows = _bulk_write_source_and_chunks(
+        db,
+        source_id=source_id,
+        user_id=user_id,
+        notebook_id=notebook_id,
+        source_files_rows=source_files_rows,
+        chunks=chunks,
+        vectors=vectors,
+    )
 
     t_db_ms = round((time.perf_counter() - t_db0) * 1000, 1)
     if timings_ms is not None:
@@ -664,29 +804,44 @@ def run_repo_ingest_job(
         selected_text_bytes = 0
 
         t0 = time.perf_counter()
-        source_files_rows: list[SourceFile] = []
-        for f_info in kept_files:
+
+        def _read_one_repo_file(f_info: dict):
             fpath = Path(f_info["path"])
             try:
                 if fpath.is_symlink():
-                    continue
+                    return None
                 byte_size = fpath.stat().st_size
             except OSError:
-                continue
+                return None
             if byte_size > settings.max_repo_file_bytes:
-                raise IngestLimitError(
-                    f"File '{f_info['relative_path']}' exceeds {settings.max_repo_file_bytes // (1024 * 1024)} MB per-file limit."
+                return (
+                    "error",
+                    f"File '{f_info['relative_path']}' exceeds {settings.max_repo_file_bytes // (1024 * 1024)} MB per-file limit.",
                 )
+            try:
+                text_content = fpath.read_text(encoding="utf-8", errors="ignore").replace("\x00", "")
+            except OSError:
+                return None
+            return (f_info, byte_size, text_content)
+
+        if len(kept_files) > 20:
+            with ThreadPoolExecutor(max_workers=8, thread_name_prefix="repogpt-read") as reader:
+                read_results = list(reader.map(_read_one_repo_file, kept_files))
+        else:
+            read_results = [_read_one_repo_file(f_info) for f_info in kept_files]
+
+        source_files_rows: list[SourceFile] = []
+        for item in read_results:
+            if item is None:
+                continue
+            if item[0] == "error":
+                raise IngestLimitError(item[1])
+            f_info, byte_size, text_content = item
             selected_text_bytes += byte_size
             if selected_text_bytes > max_repo_bytes:
                 raise IngestLimitError(
                     f"Selected text/code files exceed the {settings.max_repo_mb} MB size limit."
                 )
-            try:
-                text_content = fpath.read_text(encoding="utf-8", errors="ignore").replace("\x00", "")
-            except OSError:
-                continue
-
             source_files_rows.append(
                 SourceFile(
                     source_id=source_id,
@@ -731,6 +886,12 @@ def run_repo_ingest_job(
             **clone_meta,
             **chunk_meta,
         }
+        if chunk_meta.get("chunks_truncated"):
+            tree_total = clone_meta.get("tree_files_total") or len(source_files_rows)
+            final_stats["note"] = (
+                f"Indexed {len(source_files_rows)} of {tree_total} files, "
+                f"chunk cap reached ({chunks_stored}/{chunk_meta.get('chunks_before_cap')} chunks)"
+            )
         _update_progress(
             db,
             source_id,
