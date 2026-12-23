@@ -512,6 +512,225 @@ def test_chat_history_truncates_long_turns_trims_budget_and_validates_question(v
     assert "4000" in detail_msg
 
 
+def test_multisource_source_routing_overview_guard_and_min_per_source(v1_chat_env):
+    from types import SimpleNamespace
+    from app.services.retrieval import (
+        _match_mentioned_source,
+        _wants_overview,
+        search_with_metadata,
+    )
+
+    c = v1_chat_env["client"]
+    SessionLocal = v1_chat_env["SessionLocal"]
+    user_a = v1_chat_env["user_a"].id
+    user_b = v1_chat_env["user_b"].id
+    nb_a = v1_chat_env["nb_a"]
+
+    # --- A. Fuzzy match unit cases ---
+    s_repo = SimpleNamespace(id=uuid.uuid4(), type="repo", title="nitish-creat/RepoGpt")
+    s_algo = SimpleNamespace(id=uuid.uuid4(), type="repo", title="MAZHARMIK/Interview_DS_Algo")
+    s_inv = SimpleNamespace(id=uuid.uuid4(), type="document", title="itemInvoiceDownload.pdf")
+    s_other_doc = SimpleNamespace(id=uuid.uuid4(), type="document", title="architecture_spec.pdf")
+    s_generic_doc = SimpleNamespace(id=uuid.uuid4(), type="document", title="scan_001.pdf")
+
+    assert _match_mentioned_source(
+        "tell me about the document iteminvoice, how much the total is?",
+        [s_repo, s_algo, s_inv],
+    ) == (s_inv, "high")
+    assert _match_mentioned_source("check item invoice total", [s_repo, s_inv]) == (s_inv, "high")
+    assert _match_mentioned_source("what is in iteminvioce?", [s_repo, s_inv]) == (s_inv, "high")
+    assert _match_mentioned_source("summarize the pdf", [s_repo, s_inv]) == (s_inv, "high")
+    # Generic "invoice" when only 1 doc exists (not in filename) -> medium boost
+    assert _match_mentioned_source("how much is the invoice total?", [s_repo, s_generic_doc]) == (
+        s_generic_doc,
+        "medium",
+    )
+    # Ambiguous "the pdf" with 2 docs -> None
+    assert _match_mentioned_source("summarize the pdf", [s_repo, s_inv, s_other_doc]) == (None, None)
+    # Specific doc name disambiguates even with 2 docs
+    assert _match_mentioned_source("what is in iteminvoice?", [s_repo, s_inv, s_other_doc]) == (
+        s_inv,
+        "high",
+    )
+    assert _match_mentioned_source("tell me about repogpt", [s_repo, s_algo, s_inv]) == (s_repo, "high")
+
+    # --- B. Narrow overview guard ---
+    assert _wants_overview("overview of this notebook") is True
+    assert _wants_overview("what does this notebook contain") is True
+    assert _wants_overview("tell me about this repo") is True
+    assert _wants_overview("tell me about the document iteminvoice, how much the total is?", target_source=s_inv) is False
+    assert _wants_overview("tell me about auth middleware") is False
+    assert _wants_overview("where is the total amount?") is False
+    assert _wants_overview("which files handle login?") is False
+
+    # --- C. Full invoice scenario: 3 big repos + 1 small PDF + disabled/other-user guards ---
+    uniform_repo_vec = [1.0] + [0.0] * 767
+    orthogonal_doc_vec = [0.0, 1.0] + [0.0] * 766
+
+    with SessionLocal() as db:
+        for i in range(3):
+            repo_chunks = [
+                {
+                    "file_path": "__repo_file_manifest__",
+                    "start_line": 1,
+                    "end_line": 2,
+                    "kind": "file_manifest",
+                    "is_doc": True,
+                    "is_manifest": True,
+                    "name": f"Manifest {i}",
+                    "text": f"Repository {i} manifest files list.",
+                    "embedding": uniform_repo_vec,
+                },
+                {
+                    "file_path": "README.md",
+                    "start_line": 1,
+                    "end_line": 3,
+                    "kind": "raw_block",
+                    "is_doc": True,
+                    "name": "README",
+                    "text": f"Repo {i} README overview text.",
+                    "embedding": uniform_repo_vec,
+                },
+            ] + [
+                {
+                    "file_path": f"src/file_{j}.py",
+                    "start_line": 1,
+                    "end_line": 5,
+                    "name": f"fn_{j}",
+                    "text": f"def fn_{j}(): return {j}",
+                    "embedding": uniform_repo_vec,
+                }
+                for j in range(10)
+            ]
+            _seed_source_with_chunks(
+                db,
+                user_id=user_a,
+                notebook_id=nb_a,
+                title=f"org/big-repo-{i}",
+                chunks_spec=repo_chunks,
+            )
+
+        pdf_src = _seed_source_with_chunks(
+            db,
+            user_id=user_a,
+            notebook_id=nb_a,
+            title="itemInvoiceDownload.pdf",
+            source_type="document",
+            chunks_spec=[
+                {
+                    "file_path": "itemInvoiceDownload.pdf",
+                    "start_line": p,
+                    "end_line": p,
+                    "kind": "document_page",
+                    "is_doc": True,
+                    "name": f"Page {p}",
+                    "text": f"Invoice page {p}: Total Amount Due is $118.00" if p == 1 else f"Invoice line item {p}",
+                    "embedding": orthogonal_doc_vec,
+                }
+                for p in (1, 2, 3)
+            ],
+        )
+
+        # Disabled source with matching name must NEVER be targeted
+        _seed_source_with_chunks(
+            db,
+            user_id=user_a,
+            notebook_id=nb_a,
+            title="secretInvoice.pdf",
+            source_type="document",
+            enabled=False,
+            chunks_spec=[
+                {
+                    "file_path": "secretInvoice.pdf",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "is_doc": True,
+                    "name": "Page 1",
+                    "text": "DISABLED SECRET INVOICE",
+                    "embedding": orthogonal_doc_vec,
+                }
+            ],
+        )
+
+        # Other user's source with matching name must NEVER be returned or targeted
+        _seed_source_with_chunks(
+            db,
+            user_id=user_b,
+            notebook_id=nb_a,
+            title="otherUserInvoice.pdf",
+            source_type="document",
+            chunks_spec=[
+                {
+                    "file_path": "otherUserInvoice.pdf",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "is_doc": True,
+                    "name": "Page 1",
+                    "text": "OTHER USER SECRET",
+                    "embedding": orthogonal_doc_vec,
+                }
+            ],
+        )
+
+        with patch("app.services.retrieval.embed_text", return_value=uniform_repo_vec):
+            # 1. Exact invoice query routes strictly to itemInvoiceDownload.pdf (NOT repo manifests!)
+            inv_res = search_with_metadata(
+                db,
+                user_a,
+                nb_a,
+                "tell me about the document iteminvoice, how much the total is?",
+                top_k=8,
+            )
+            assert inv_res["mode"] == "targeted"
+            assert inv_res["targeted_source"]["title"] == "itemInvoiceDownload.pdf"
+            assert inv_res["targeted_source"]["mode"] == "restricted"
+            assert len(inv_res["matches"]) == 3
+            assert all(m["metadata"]["source_id"] == str(pdf_src.id) for m in inv_res["matches"])
+            assert all(m["metadata"]["file_path"] == "itemInvoiceDownload.pdf" for m in inv_res["matches"])
+
+            # 2. Overview query still uses overview mode and includes the full small PDF + repo manifests
+            ov_res = search_with_metadata(db, user_a, nb_a, "overview of this notebook", top_k=8)
+            assert ov_res["mode"] == "overview"
+            assert ov_res["targeted_source"] is None
+            assert any(m["metadata"]["source_id"] == str(pdf_src.id) for m in ov_res["matches"])
+            assert any(m["metadata"].get("is_manifest") for m in ov_res["matches"])
+
+            # 3. Non-overview generic query guarantees min_per_source even when repo vecs dominate cosine ranking
+            div_res = search_with_metadata(db, user_a, nb_a, "explain the logic across everything", top_k=8)
+            assert div_res["mode"] == "vector"
+            source_titles = {m["metadata"]["source_title"] for m in div_res["matches"]}
+            assert "itemInvoiceDownload.pdf" in source_titles
+
+            # 4. Disabled source name is NOT targeted
+            dis_res = search_with_metadata(db, user_a, nb_a, "tell me about secretInvoice", top_k=8)
+            assert dis_res["targeted_source"] is None
+            assert all("secretInvoice" not in m["metadata"]["source_title"] for m in dis_res["matches"])
+
+            # 5. Other user's source name is NOT targeted or leaked
+            oth_res = search_with_metadata(db, user_a, nb_a, "tell me about otherUserInvoice", top_k=8)
+            assert oth_res["targeted_source"] is None
+            assert all("otherUserInvoice" not in m["metadata"]["source_title"] for m in oth_res["matches"])
+
+    # --- D. Chat API returns targeted_source metadata and prepends Sources catalog to LLM context ---
+    with patch("app.services.retrieval.embed_text", return_value=uniform_repo_vec), \
+         patch("app.services.query_pipeline.llm.generate") as mock_gen:
+        mock_gen.return_value = "The total in itemInvoiceDownload.pdf is $118.00 [source: itemInvoiceDownload.pdf:1-1]."
+        api_resp = c.post(
+            f"/api/v1/notebooks/{nb_a}/chat",
+            json={"question": "tell me about the document iteminvoice, how much the total is?"},
+        )
+    assert api_resp.status_code == 200
+    body = api_resp.json()
+    assert body["targeted_source"]["title"] == "itemInvoiceDownload.pdf"
+    assert body["retrieval_mode"] == "targeted"
+    assert body["verification"]["verified"] is True
+    prompt_user = mock_gen.call_args.kwargs["user"]
+    assert "Sources in this notebook:" in prompt_user
+    assert "[document] itemInvoiceDownload.pdf" in prompt_user
+    assert "(targeted)" in prompt_user
+    assert "Sources in this notebook:" in mock_gen.call_args.kwargs["system"]
+
+
 def test_chat_quota_and_llm_error_mapping(v1_chat_env, monkeypatch):
     c = v1_chat_env["client"]
     SessionLocal = v1_chat_env["SessionLocal"]
