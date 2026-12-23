@@ -44,6 +44,8 @@ function formatSourceStats(src) {
 
 export default function SourcesPane({
   sources,
+  maxSources = 15,
+  usage = null,
   loading,
   error,
   actionError,
@@ -79,7 +81,7 @@ export default function SourcesPane({
       await onAddRepo(validation.normalizedUrl);
       setRepoUrl("");
     } catch (err) {
-      setAddError(formatIngestError(err));
+      setAddError(formatIngestError(err, { maxSourcesPerNotebook: maxSources }));
     } finally {
       setSubmitting(false);
     }
@@ -98,7 +100,7 @@ export default function SourcesPane({
     try {
       await onAddDocument(file);
     } catch (err) {
-      setAddError(formatIngestError(err));
+      setAddError(formatIngestError(err, { maxSourcesPerNotebook: maxSources }));
     } finally {
       setSubmitting(false);
     }
@@ -124,14 +126,27 @@ export default function SourcesPane({
         isVisibleOnMobile ? "flex" : "hidden"
       } lg:flex lg:col-span-3 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
     >
-      <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <FolderGit2 size={17} className="text-secondary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-white">Sources</h2>
+      <div className="px-5 py-4 border-b border-white/10 space-y-1 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FolderGit2 size={17} className="text-secondary" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-white">Sources</h2>
+          </div>
+          <span
+            className={`text-xs font-mono ${
+              sources.length >= maxSources ? "text-amber-300" : "text-[#958ea0]"
+            }`}
+          >
+            {sources.length} / {maxSources}
+          </span>
         </div>
-        <span className="text-xs font-mono text-[#958ea0]">
-          {sources.length} / 5
-        </span>
+        {usage && (
+          <p className="text-[11px] font-mono text-[#958ea0]">
+            Account: {usage.sources}/{usage.maxSourcesPerUser} sources ·{" "}
+            {Number(usage.chunks || 0).toLocaleString()}/
+            {Number(usage.maxChunksPerUser || 0).toLocaleString()} chunks
+          </p>
+        )}
       </div>
 
       {/* Add source controls */}
@@ -282,7 +297,7 @@ export default function SourcesPane({
       </div>
 
       {/* Sources list */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      <div className="flex-1 overflow-y-auto max-h-[520px] lg:max-h-none p-4 space-y-3">
         {actionError && (
           <div
             role="alert"

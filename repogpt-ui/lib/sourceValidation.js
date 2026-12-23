@@ -179,14 +179,14 @@ export function validateDocumentFile(file, maxMb = MAX_DOCUMENT_UPLOAD_MB) {
 /**
  * Maps ingestion API status codes to friendly workspace error messages.
  */
-export function formatIngestError(err) {
+export function formatIngestError(err, { maxSourcesPerNotebook } = {}) {
   if (!err) return "Failed to add source. Please try again.";
   const status = err.status;
   if (status === 409) {
-    return (
-      err.message ||
-      "Notebook limit reached (max 5 sources) or this repository is already added."
-    );
+    if (err.message) return err.message;
+    return maxSourcesPerNotebook
+      ? `Notebook limit reached (max ${maxSourcesPerNotebook} sources) or this repository is already added.`
+      : "Notebook source limit reached or this repository is already added.";
   }
   if (status === 429) {
     return (
