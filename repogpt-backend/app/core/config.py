@@ -128,6 +128,7 @@ class Settings(BaseSettings):
     max_repo_mb: int = 50
     max_repo_files: int = 2000
     max_repo_file_bytes: int = 1_048_576
+    clone_timeout_seconds: int = 180
     embedding_dimension: int = 768
     daily_query_limit: int = 50
 
@@ -183,6 +184,13 @@ class Settings(BaseSettings):
         ".md", ".json", ".yaml", ".yml",
         ".ipynb", ".sql", ".sh", ".kt", ".swift", ".dart", ".scala",
         ".cs", ".vue", ".svelte", ".r", ".m", ".txt",
+    }
+
+    clone_extensionless_allowlist: set[str] = {
+        "readme", "license", "licence", "notice", "copying", "changelog",
+        "authors", "contributors", "makefile", "gnumakefile", "dockerfile",
+        "containerfile", "jenkinsfile", "vagrantfile", "procfile", "rakefile",
+        "gemfile", "justfile", "cmakelists",
     }
 
     max_file_size_kb: int = 250

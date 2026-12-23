@@ -516,6 +516,8 @@ def _embed_and_store_chunks(
 
 def _safe_error_message(exc: Exception, default_msg: str) -> str:
     if isinstance(exc, RepoCloneError):
+        if getattr(exc, "_has_safe_user_message", False):
+            return exc.user_message
         return "Could not clone GitHub repository. Verify it exists and is public."
     if isinstance(
         exc,
@@ -523,6 +525,20 @@ def _safe_error_message(exc: Exception, default_msg: str) -> str:
     ):
         return str(exc)
     return default_msg
+
+
+def _invoke_shallow_clone(
+    github_url: str,
+    clone_dir: Path,
+    on_progress: Callable[[str, int], None],
+    stats_out: dict,
+) -> None:
+    shallow_clone_to_path(
+        github_url,
+        clone_dir,
+        on_progress=on_progress,
+        stats_out=stats_out,
+    )
 
 
 def create_source_and_job(
@@ -603,20 +619,27 @@ def run_repo_ingest_job(
         ):
             return
 
+        clone_meta: dict = {}
+
+        def _on_clone_progress(substep: str, pct: int) -> None:
+            _check_job_timeout(source_id)
+            if not _update_progress(
+                db,
+                source_id,
+                job_id,
+                stage="cloning",
+                progress=pct,
+                stats={"clone_step": substep},
+            ):
+                raise _SourceDeletedDuringIngest()
+
         t0 = time.perf_counter()
-        shallow_clone_to_path(github_url, clone_dir)
+        _invoke_shallow_clone(github_url, clone_dir, _on_clone_progress, clone_meta)
         timings_ms["clone"] = round((time.perf_counter() - t0) * 1000, 1)
         _check_job_timeout(source_id)
 
         if not _update_progress(db, source_id, job_id, stage="parsing", progress=25):
             return
-
-        max_repo_bytes = settings.max_repo_mb * 1024 * 1024
-        repo_bytes = _measure_repo_bytes(clone_dir)
-        if repo_bytes > max_repo_bytes:
-            raise IngestLimitError(
-                f"Repository exceeds {settings.max_repo_mb} MB size limit."
-            )
 
         t0 = time.perf_counter()
         kept_files = get_source_files(str(clone_dir))
@@ -627,17 +650,27 @@ def run_repo_ingest_job(
                 f"Repository exceeds {settings.max_repo_files} text files limit."
             )
 
+        max_repo_bytes = settings.max_repo_mb * 1024 * 1024
+        selected_text_bytes = 0
+
         t0 = time.perf_counter()
         source_files_rows: list[SourceFile] = []
         for f_info in kept_files:
             fpath = Path(f_info["path"])
             try:
+                if fpath.is_symlink():
+                    continue
                 byte_size = fpath.stat().st_size
             except OSError:
                 continue
             if byte_size > settings.max_repo_file_bytes:
                 raise IngestLimitError(
                     f"File '{f_info['relative_path']}' exceeds {settings.max_repo_file_bytes // (1024 * 1024)} MB per-file limit."
+                )
+            selected_text_bytes += byte_size
+            if selected_text_bytes > max_repo_bytes:
+                raise IngestLimitError(
+                    f"Selected text/code files exceed the {settings.max_repo_mb} MB size limit."
                 )
             try:
                 text_content = fpath.read_text(encoding="utf-8", errors="ignore").replace("\x00", "")
@@ -683,7 +716,9 @@ def run_repo_ingest_job(
         final_stats: dict = {
             "files": len(source_files_rows),
             "chunks": chunks_stored,
+            "selected_bytes": selected_text_bytes,
             "timings_ms": timings_ms,
+            **clone_meta,
             **chunk_meta,
         }
         _update_progress(
