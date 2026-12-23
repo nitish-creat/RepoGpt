@@ -5,9 +5,23 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class UserUsage(BaseModel):
+    sources: int
+    chunks: int
+
+
+class UserLimits(BaseModel):
+    max_sources_per_notebook: int
+    max_sources_per_user: int
+    max_chunks_per_user: int
+    max_active_jobs_per_user: int
+
+
 class UserMeResponse(BaseModel):
     id: uuid.UUID
     email: Optional[str] = None
+    usage: Optional[UserUsage] = None
+    limits: Optional[UserLimits] = None
 
 
 class NotebookCreate(BaseModel):
@@ -79,6 +93,9 @@ class SourceResponse(BaseModel):
     stats: dict[str, Any]
     embedding_model: str
     content_hash: Optional[str]
+    progress: int = 0
+    stage: Optional[str] = None
+    queued_position: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 
@@ -148,6 +165,8 @@ class IngestAcceptedResponse(BaseModel):
 class SourceStatusResponse(BaseModel):
     status: str
     progress: int
+    stage: Optional[str] = None
+    queued_position: Optional[int] = None
     error: Optional[str] = None
     stats: dict[str, Any] = Field(default_factory=dict)
 
@@ -160,15 +179,28 @@ class SourceFileResponse(BaseModel):
     line_count: int
 
 
+MAX_QUESTION_CHARS = 4000
+MAX_HISTORY_TURN_CHARS = 4000
+MAX_HISTORY_TURNS = 20
+MAX_HISTORY_TOTAL_CHARS = 12000
+
+
 class ChatHistoryTurn(BaseModel):
     role: str = Field(..., min_length=1, max_length=20)
-    text: Optional[str] = Field(default=None, max_length=4000)
-    content: Optional[str] = Field(default=None, max_length=4000)
+    text: Optional[str] = Field(default=None, max_length=MAX_HISTORY_TURN_CHARS)
+    content: Optional[str] = Field(default=None, max_length=MAX_HISTORY_TURN_CHARS)
+
+    @field_validator("text", "content", mode="before")
+    @classmethod
+    def truncate_long_turn(cls, v: Any) -> Any:
+        if isinstance(v, str) and len(v) > MAX_HISTORY_TURN_CHARS:
+            return v[:MAX_HISTORY_TURN_CHARS]
+        return v
 
 
 class ChatQueryRequest(BaseModel):
-    question: str = Field(..., min_length=1, max_length=4000)
-    history: list[ChatHistoryTurn] = Field(default_factory=list, max_length=20)
+    question: str = Field(..., min_length=1, max_length=MAX_QUESTION_CHARS)
+    history: list[ChatHistoryTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
     top_k: int = Field(default=8, ge=1, le=20)
 
     @field_validator("question")
@@ -179,9 +211,27 @@ class ChatQueryRequest(BaseModel):
             raise ValueError("Question cannot be empty")
         return cleaned
 
+    @field_validator("history", mode="after")
+    @classmethod
+    def trim_history_to_budget(cls, turns: list[ChatHistoryTurn]) -> list[ChatHistoryTurn]:
+        if not turns:
+            return turns
+        kept: list[ChatHistoryTurn] = []
+        total = 0
+        for turn in reversed(turns):
+            turn_len = len(turn.text or "") + len(turn.content or "")
+            if total + turn_len > MAX_HISTORY_TOTAL_CHARS:
+                break
+            kept.append(turn)
+            total += turn_len
+        kept.reverse()
+        return kept
+
 
 class ChatQueryResponse(BaseModel):
     message_id: uuid.UUID
     answer: str
     citations: list[dict[str, Any]]
     verification: dict[str, Any]
+    targeted_source: Optional[dict[str, Any]] = None
+    retrieval_mode: Optional[str] = None

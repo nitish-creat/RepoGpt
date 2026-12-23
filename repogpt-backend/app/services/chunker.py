@@ -9,6 +9,7 @@ Rule of thumb: prefer keeping a whole function/class together over hitting
 an exact size target. Only split when something is genuinely oversized.
 """
 
+import hashlib
 from dataclasses import dataclass, field
 
 from app.services.ast_parser import CodeBlock, parse_file
@@ -160,6 +161,75 @@ def _chunk_raw_text(file_path: str, source_text: str) -> list[Chunk]:
         )
 
     return chunks
+
+
+def dedupe_and_cap_chunks(
+    chunks: list[Chunk],
+    *,
+    max_chunks: int | None = None,
+) -> tuple[list[Chunk], dict]:
+    """
+    Deduplicates chunks with identical stripped text (preserving manifest and
+    first-seen order), and caps total chunks at max_chunks while keeping
+    repository manifests and docs/README chunks prioritized for overview queries.
+    """
+    seen_hashes: set[str] = set()
+    deduped: list[Chunk] = []
+    deduped_removed = 0
+
+    for chunk in chunks:
+        if chunk.kind == "file_manifest" or chunk.metadata.get("is_manifest"):
+            deduped.append(chunk)
+            continue
+        norm_text = chunk.text.strip()
+        digest = hashlib.sha256(norm_text.encode("utf-8", errors="ignore")).hexdigest()
+        if digest in seen_hashes:
+            deduped_removed += 1
+            continue
+        seen_hashes.add(digest)
+        deduped.append(chunk)
+
+    before_cap = len(deduped)
+    if max_chunks is None or max_chunks <= 0 or before_cap <= max_chunks:
+        stats_meta: dict = {}
+        if deduped_removed:
+            stats_meta["chunks_deduped"] = deduped_removed
+        return deduped, stats_meta
+
+    manifests: list[Chunk] = []
+    docs: list[Chunk] = []
+    code: list[Chunk] = []
+
+    for chunk in deduped:
+        is_manifest = chunk.kind == "file_manifest" or bool(chunk.metadata.get("is_manifest"))
+        is_readme = "readme" in chunk.file_path.lower()
+        is_doc = bool(chunk.metadata.get("is_doc", False))
+        if is_manifest:
+            manifests.append(chunk)
+        elif is_readme or is_doc:
+            docs.append(chunk)
+        else:
+            code.append(chunk)
+
+    selected: list[Chunk] = []
+    remaining = max_chunks
+    for bucket in (manifests, docs, code):
+        for chunk in bucket:
+            if remaining <= 0:
+                break
+            selected.append(chunk)
+            remaining -= 1
+
+    kept_ids = {id(c) for c in selected}
+    final_chunks = [c for c in deduped if id(c) in kept_ids]
+
+    stats_meta = {
+        "chunks_deduped": deduped_removed,
+        "chunks_truncated": True,
+        "chunks_before_cap": before_cap,
+        "note": f"Truncated from {before_cap} to {len(final_chunks)} chunks (kept manifest & docs)",
+    }
+    return final_chunks, stats_meta
 
 
 def chunk_file(file_path: str, relative_path: str, extension: str) -> list[Chunk]:

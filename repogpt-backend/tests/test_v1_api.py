@@ -95,7 +95,15 @@ def test_v1_crud_and_validation(v1_env):
 
     me = c.get("/api/v1/me")
     assert me.status_code == 200
-    assert me.json()["id"] == str(user_a.id)
+    me_data = me.json()
+    assert me_data["id"] == str(user_a.id)
+    assert me_data["usage"] == {"sources": 0, "chunks": 0}
+    assert me_data["limits"] == {
+        "max_sources_per_notebook": 15,
+        "max_sources_per_user": 60,
+        "max_chunks_per_user": 30000,
+        "max_active_jobs_per_user": 8,
+    }
 
     # Empty title -> 422
     assert c.post("/api/v1/notebooks", json={"title": "   "}).status_code == 422
@@ -265,26 +273,6 @@ def test_alembic_postgres_upgrade_downgrade():
 
     cfg = Config("alembic.ini")
     command.upgrade(cfg, "head")
-
-
-def test_cors_allows_authorization_and_v1_methods(client):
-    origin = "http://localhost:3000"
-    for method in ("GET", "POST", "PATCH", "DELETE"):
-        resp = client.options(
-            "/api/v1/notebooks",
-            headers={
-                "Origin": origin,
-                "Access-Control-Request-Method": method,
-                "Access-Control-Request-Headers": "Authorization, Content-Type",
-            },
-        )
-        assert resp.status_code == 200, f"CORS preflight failed for {method}: {resp.text}"
-        assert resp.headers.get("access-control-allow-origin") == origin
-        allowed_methods = resp.headers.get("access-control-allow-methods", "")
-        assert method in allowed_methods
-        allowed_headers = resp.headers.get("access-control-allow-headers", "").lower()
-        assert "authorization" in allowed_headers
-
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
 

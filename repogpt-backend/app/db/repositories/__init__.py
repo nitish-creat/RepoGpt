@@ -10,10 +10,13 @@ from app.db.repositories.notebooks import (
 from app.db.repositories.notes import create_note, delete_note, list_notes
 from app.db.repositories.sources import (
     count_active_jobs_for_user,
+    count_chunks_for_user,
     count_sources,
+    count_sources_for_user,
     create_source,
     delete_source,
     get_latest_job_for_source,
+    get_latest_jobs_for_notebook,
     get_source,
     get_source_by_origin,
     get_source_file,
@@ -25,8 +28,10 @@ from app.db.repositories.usage import get_daily_queries, increment_daily_usage
 
 __all__ = [
     "count_active_jobs_for_user",
+    "count_chunks_for_user",
     "count_notebooks",
     "count_sources",
+    "count_sources_for_user",
     "create_message",
     "create_notebook",
     "create_note",
@@ -36,6 +41,7 @@ __all__ = [
     "delete_source",
     "get_daily_queries",
     "get_latest_job_for_source",
+    "get_latest_jobs_for_notebook",
     "get_notebook",
     "get_or_create_default_chat",
     "get_source",

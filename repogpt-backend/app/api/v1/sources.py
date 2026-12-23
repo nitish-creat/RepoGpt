@@ -17,9 +17,12 @@ from app.auth import CurrentUser, get_current_user
 from app.core.config import settings
 from app.db.repositories import (
     count_active_jobs_for_user,
+    count_chunks_for_user,
     count_sources,
+    count_sources_for_user,
     delete_source,
     get_latest_job_for_source,
+    get_latest_jobs_for_notebook,
     get_notebook,
     get_source,
     get_source_by_origin,
@@ -32,11 +35,15 @@ from app.services.document_loader import UploadValidationError, read_validated_u
 from app.services.notebook_ingest import (
     GitHubUrlError,
     UnsafeSourcePathError,
+    clear_source_runtime,
     create_source_and_job,
+    enqueue_document_ingest_job,
+    enqueue_repo_ingest_job,
+    fail_stale_jobs,
+    get_source_runtime_state,
     normalize_source_file_path,
-    run_document_ingest_job,
-    run_repo_ingest_job,
     validate_github_url,
+    wait_for_ingest_future,
 )
 from app.services.repo_clone import _safe_rmtree
 
@@ -51,11 +58,44 @@ def _check_ingest_quotas(db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Source limit reached (maximum {settings.max_sources_per_notebook} sources per notebook).",
         )
+    if count_sources_for_user(db, user_id) >= settings.max_sources_per_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Account source quota reached (maximum {settings.max_sources_per_user} sources per user). "
+                "Delete unused sources to add more."
+            ),
+        )
+    if count_chunks_for_user(db, user_id) >= settings.max_chunks_per_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Account storage quota reached (maximum {settings.max_chunks_per_user} chunks per user). "
+                "Delete unused sources to free space."
+            ),
+        )
+    # Free expired/runaway jobs first so stale rows never block new uploads
+    fail_stale_jobs(db)
     if count_active_jobs_for_user(db, user_id) >= settings.max_active_jobs_per_user:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="An ingestion job is already in progress. Wait for it to finish before starting another.",
+            detail=(
+                f"Active ingestion limit reached ({settings.max_active_jobs_per_user} concurrent jobs per user). "
+                "Wait for one to finish before starting more."
+            ),
         )
+
+
+def _serialize_source_with_runtime(src, job=None) -> SourceResponse:
+    item = SourceResponse.model_validate(src)
+    stage, queued_pos = get_source_runtime_state(src.id, src.status, src.stats)
+    item.stage = stage
+    item.queued_position = queued_pos
+    item.progress = job.progress if job is not None else (100 if src.status == "ready" else 0)
+    clean_stats = dict(item.stats or {})
+    clean_stats.pop("_stage", None)
+    item.stats = clean_stats
+    return item
 
 
 @router.get("/notebooks/{notebook_id}/sources", response_model=list[SourceResponse])
@@ -67,7 +107,8 @@ def list_notebook_sources(
     sources = list_sources(db, current_user.id, notebook_id)
     if sources is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
-    return sources
+    latest_jobs = get_latest_jobs_for_notebook(db, current_user.id, notebook_id)
+    return [_serialize_source_with_runtime(src, latest_jobs.get(src.id)) for src in sources]
 
 
 @router.post(
@@ -109,8 +150,7 @@ def ingest_repo_source(
         job_kind="ingest_repo",
     )
 
-    background_tasks.add_task(
-        run_repo_ingest_job,
+    future = enqueue_repo_ingest_job(
         source_id=src.id,
         job_id=job.id,
         user_id=current_user.id,
@@ -118,6 +158,7 @@ def ingest_repo_source(
         github_url=canonical_url,
         session_factory=session_factory,
     )
+    background_tasks.add_task(wait_for_ingest_future, future)
 
     return IngestAcceptedResponse(source_id=src.id, job_id=job.id)
 
@@ -163,8 +204,7 @@ async def ingest_document_source(
         _safe_rmtree(temp_dir)
         raise
 
-    background_tasks.add_task(
-        run_document_ingest_job,
+    future = enqueue_document_ingest_job(
         source_id=src.id,
         job_id=job.id,
         user_id=current_user.id,
@@ -174,6 +214,7 @@ async def ingest_document_source(
         display_name=clean_name,
         session_factory=session_factory,
     )
+    background_tasks.add_task(wait_for_ingest_future, future)
 
     return IngestAcceptedResponse(source_id=src.id, job_id=job.id)
 
@@ -191,11 +232,16 @@ def get_source_status(
     job = get_latest_job_for_source(db, current_user.id, source_id)
     progress = job.progress if job is not None else (100 if src.status == "ready" else 0)
     error_msg = src.error or (job.error if job is not None else None)
+    stage, queued_pos = get_source_runtime_state(src.id, src.status, src.stats)
+    clean_stats = dict(src.stats or {})
+    clean_stats.pop("_stage", None)
     return SourceStatusResponse(
         status=src.status,
         progress=progress,
+        stage=stage,
+        queued_position=queued_pos,
         error=error_msg,
-        stats=src.stats or {},
+        stats=clean_stats,
     )
 
 
@@ -244,7 +290,8 @@ def patch_source(
     )
     if src is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
-    return src
+    job = get_latest_job_for_source(db, current_user.id, source_id)
+    return _serialize_source_with_runtime(src, job)
 
 
 @router.delete("/sources/{source_id}")
@@ -256,4 +303,5 @@ def remove_source(
     deleted = delete_source(db, current_user.id, source_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+    clear_source_runtime(source_id)
     return {"deleted": str(source_id)}

@@ -114,15 +114,18 @@ def client(isolated_storage):
 @pytest.fixture(autouse=True)
 def _reset_embedding_cache():
     """
-    embeddings.py caches the model with lru_cache(maxsize=1) — clear it
-    between tests so each test gets a fresh fake model instance instead
-    of silently reusing state from a previous test.
+    embeddings.py caches the model singleton — clear it between tests so each
+    test gets a fresh fake model instance instead of reusing stale state, and
+    shut down any background ingest worker pool cleanly after each test.
     """
-    from app.services import embeddings
+    from app.services import embeddings, notebook_ingest
 
-    embeddings._get_model.cache_clear()
+    if hasattr(embeddings._get_model, "cache_clear"):
+        embeddings._get_model.cache_clear()
     yield
-    embeddings._get_model.cache_clear()
+    notebook_ingest._reset_ingest_coordinator()
+    if hasattr(embeddings._get_model, "cache_clear"):
+        embeddings._get_model.cache_clear()
 
 
 @pytest.fixture

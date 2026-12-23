@@ -21,27 +21,52 @@ import CitationDrawer, {
 } from "@/components/notebooks/CitationDrawer";
 
 describe("SourceStatusChip", () => {
-  it("renders every source lifecycle status cleanly", () => {
+  it("renders every source lifecycle status with queue position and stage/progress", () => {
     for (const status of ["pending", "processing", "ready", "failed"]) {
       const html = renderToStaticMarkup(
         React.createElement(SourceStatusChip, { status })
       );
       expect(html).toContain(`data-status="${status}"`);
     }
+    const queuedHtml = renderToStaticMarkup(
+      React.createElement(SourceStatusChip, { status: "pending", queuedPosition: 2 })
+    );
+    expect(queuedHtml).toContain("Queued (#2)");
+
+    const procHtml = renderToStaticMarkup(
+      React.createElement(SourceStatusChip, {
+        status: "processing",
+        stage: "embedding",
+        progress: 65,
+      })
+    );
+    expect(procHtml).toContain("Processing (embedding, 65%)");
   });
 });
 
 describe("SourcesPane", () => {
-  it("renders processing progress bar, ready toggle, and failed Remove & retry", () => {
+  it("renders queued, processing stage, ready toggle, failed Remove & retry, and leaves add input enabled", () => {
     const html = renderToStaticMarkup(
       React.createElement(SourcesPane, {
         sources: [
+          {
+            id: "s-queue",
+            type: "repo",
+            title: "org/queued-repo",
+            status: "pending",
+            progress: 0,
+            stage: "queued",
+            queued_position: 1,
+            enabled: true,
+            stats: {},
+          },
           {
             id: "s-proc",
             type: "repo",
             title: "psf/requests",
             status: "processing",
             progress: 45,
+            stage: "embedding",
             enabled: true,
             stats: {},
           },
@@ -72,11 +97,50 @@ describe("SourcesPane", () => {
       })
     );
 
+    expect(html).toContain("Queued (#1)");
     expect(html).toContain("psf/requests");
-    expect(html).toContain("Indexing a large repo can take a few minutes (45%)");
+    expect(html).toContain("4 / 15");
+    expect(html).toContain("Processing (embedding, 45%)");
+    expect(html).toContain("Generating embeddings (45%)");
     expect(html).toContain("3 pages · 5 chunks");
     expect(html).toContain("Clone timeout");
     expect(html).toContain("Remove &amp; retry");
+    // Input box must NOT carry a disabled attribute while other sources are active/queued
+    const inputTag = html.match(/<input[^>]*id="add-repo-url"[^>]*>/)?.[0] || "";
+    expect(inputTag).toBeTruthy();
+    expect(inputTag).not.toMatch(/\sdisabled(?=[=\s/>])/);
+  });
+
+  it("renders dynamic source limit counter, account usage note, and scrolls cleanly with 15 sources", () => {
+    const fifteen = Array.from({ length: 15 }, (_, i) => ({
+      id: `s-${i}`,
+      type: i % 2 === 0 ? "repo" : "document",
+      title: `org/source-${i}`,
+      status: "ready",
+      progress: 100,
+      enabled: true,
+      stats: { files: 10, pages: 2, chunks: 12 },
+    }));
+    const html = renderToStaticMarkup(
+      React.createElement(SourcesPane, {
+        sources: fifteen,
+        maxSources: 15,
+        usage: {
+          sources: 15,
+          chunks: 180,
+          maxSourcesPerUser: 60,
+          maxChunksPerUser: 30000,
+        },
+        loading: false,
+        error: "",
+        actionError: "",
+        isVisibleOnMobile: true,
+      })
+    );
+    expect(html).toContain("15 / 15");
+    expect(html).toContain("Account: 15/60 sources");
+    expect(html).toContain("180/30,000 chunks");
+    expect(html).toContain("overflow-y-auto");
   });
 });
 

@@ -27,6 +27,7 @@ import {
   createNote,
   deleteNote,
   deleteSource,
+  getMe,
   getNotebook,
   ingestDocumentSource,
   ingestRepoSource,
@@ -36,7 +37,7 @@ import {
   updateNotebook,
   updateSource,
 } from "@/lib/api";
-import { formatChatError } from "@/lib/sourceValidation";
+import { buildChatHistoryTurns, formatChatError } from "@/lib/sourceValidation";
 import { useSourcePolling } from "@/lib/useSourcePolling";
 
 const COMING_SOON_CARDS = [
@@ -74,11 +75,12 @@ export default function NotebookWorkspace({ notebookId }) {
   // Mobile/tablet pane tab (< 1024px)
   const [activeTab, setActiveTab] = useState("chat"); // "sources" | "chat" | "studio"
 
-  // Sources
+  // Sources & account quotas
   const [sources, setSources] = useState([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [sourcesError, setSourcesError] = useState("");
   const [sourceActionError, setSourceActionError] = useState("");
+  const [accountMeta, setAccountMeta] = useState(null);
 
   // Chat messages
   const [messages, setMessages] = useState([]);
@@ -113,6 +115,15 @@ export default function NotebookWorkspace({ notebookId }) {
       setNotebookLoading(false);
     }
   }, [notebookId]);
+
+  const loadAccountMeta = useCallback(async () => {
+    try {
+      const data = await getMe();
+      setAccountMeta(data || null);
+    } catch {
+      // Non-fatal: keep defaults if /api/v1/me is temporarily unavailable
+    }
+  }, []);
 
   const loadSources = useCallback(async () => {
     try {
@@ -165,11 +176,12 @@ export default function NotebookWorkspace({ notebookId }) {
       loadSources();
       loadMessages();
       loadNotes();
+      loadAccountMeta();
     });
     return () => {
       active = false;
     };
-  }, [notebookId, loadNotebook, loadSources, loadMessages, loadNotes]);
+  }, [notebookId, loadNotebook, loadSources, loadMessages, loadNotes, loadAccountMeta]);
 
   const handlePolledStatus = useCallback((sourceId, statusData) => {
     setSources((prev) =>
@@ -179,6 +191,8 @@ export default function NotebookWorkspace({ notebookId }) {
               ...s,
               status: statusData.status,
               progress: statusData.progress,
+              stage: statusData.stage,
+              queued_position: statusData.queued_position,
               error: statusData.error,
               stats: statusData.stats || s.stats,
             }
@@ -190,7 +204,10 @@ export default function NotebookWorkspace({ notebookId }) {
   useSourcePolling({
     sources,
     onStatusUpdate: handlePolledStatus,
-    onSourceReady: loadSources,
+    onSourceReady: () => {
+      loadSources();
+      loadAccountMeta();
+    },
   });
 
   async function handleSaveTitle(e) {
@@ -221,11 +238,13 @@ export default function NotebookWorkspace({ notebookId }) {
   async function handleAddRepoSource(normalizedUrl) {
     await ingestRepoSource(notebookId, normalizedUrl);
     await loadSources();
+    loadAccountMeta();
   }
 
   async function handleAddDocumentSource(file) {
     await ingestDocumentSource(notebookId, file);
     await loadSources();
+    loadAccountMeta();
   }
 
   async function handleToggleSource(source) {
@@ -260,6 +279,7 @@ export default function NotebookWorkspace({ notebookId }) {
     }
     try {
       await deleteSource(source.id);
+      loadAccountMeta();
     } catch (err) {
       setSources(previous);
       setSourceActionError(
@@ -281,10 +301,7 @@ export default function NotebookWorkspace({ notebookId }) {
       _optimistic: true,
     };
 
-    const historyTurns = messages
-      .filter((m) => !m._optimistic)
-      .slice(-6)
-      .map((m) => ({ role: m.role, content: m.content }));
+    const historyTurns = buildChatHistoryTurns(messages);
 
     setMessages((prev) => [...prev, optimisticUserMsg]);
     setSendingChat(true);
@@ -558,6 +575,17 @@ export default function NotebookWorkspace({ notebookId }) {
       <main className="flex-1 min-h-0 max-w-[1600px] w-full mx-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
         <SourcesPane
           sources={sources}
+          maxSources={accountMeta?.limits?.max_sources_per_notebook ?? 15}
+          usage={
+            accountMeta?.usage && accountMeta?.limits
+              ? {
+                  sources: accountMeta.usage.sources,
+                  chunks: accountMeta.usage.chunks,
+                  maxSourcesPerUser: accountMeta.limits.max_sources_per_user,
+                  maxChunksPerUser: accountMeta.limits.max_chunks_per_user,
+                }
+              : null
+          }
           loading={sourcesLoading}
           error={sourcesError}
           actionError={sourceActionError}

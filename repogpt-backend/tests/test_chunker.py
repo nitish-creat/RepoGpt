@@ -1,4 +1,4 @@
-from app.services.chunker import chunk_file, chunk_repo, MAX_CHUNK_CHARS
+from app.services.chunker import Chunk, MAX_CHUNK_CHARS, chunk_file, chunk_repo, dedupe_and_cap_chunks
 
 
 def test_small_function_stays_as_one_whole_chunk(sample_repo):
@@ -76,3 +76,43 @@ def test_broken_python_file_does_not_crash_the_whole_repo_chunking(sample_repo):
     file_paths = {c.file_path for c in chunks}
     assert "auth.py" in file_paths
     assert "README.md" in file_paths
+
+
+def test_dedupe_and_cap_chunks_preserves_manifest_and_docs():
+    manifest = Chunk(
+        text="Full file listing",
+        file_path="__repo_file_manifest__",
+        start_line=1,
+        end_line=5,
+        kind="file_manifest",
+        name="Manifest",
+        metadata={"is_doc": True, "is_manifest": True},
+    )
+    readme = Chunk(
+        text="# Overview",
+        file_path="README.md",
+        start_line=1,
+        end_line=3,
+        kind="raw_block",
+        name="README",
+        metadata={"is_doc": True},
+    )
+    dup_a = Chunk("def noop(): pass", "a.py", 1, 1, "function", "noop", {"is_doc": False})
+    dup_b = Chunk("  def noop(): pass  ", "b.py", 1, 1, "function", "noop", {"is_doc": False})
+    code_1 = Chunk("def c1(): return 1", "c1.py", 1, 1, "function", "c1", {"is_doc": False})
+    code_2 = Chunk("def c2(): return 2", "c2.py", 1, 1, "function", "c2", {"is_doc": False})
+    code_3 = Chunk("def c3(): return 3", "c3.py", 1, 1, "function", "c3", {"is_doc": False})
+
+    # Place manifest & readme last to prove prioritization preserves them under truncation
+    final, meta = dedupe_and_cap_chunks(
+        [dup_a, dup_b, code_1, code_2, code_3, readme, manifest],
+        max_chunks=4,
+    )
+    assert meta["chunks_deduped"] == 1
+    assert meta["chunks_truncated"] is True
+    assert meta["chunks_before_cap"] == 6
+    assert "Truncated" in meta["note"]
+    assert len(final) == 4
+    kept_paths = {c.file_path for c in final}
+    assert "__repo_file_manifest__" in kept_paths
+    assert "README.md" in kept_paths
