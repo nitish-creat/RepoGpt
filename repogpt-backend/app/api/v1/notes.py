@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.schemas import NoteCreate, NoteResponse
 from app.auth import CurrentUser, get_current_user
-from app.db.repositories import create_note, delete_note, list_notes
+from app.db.repositories import InvalidOriginMessageError, create_note, delete_note, list_notes
 from app.db.session import get_db
 
 router = APIRouter(tags=["v1-notes"])
@@ -34,13 +34,16 @@ def post_notebook_note(
     current_user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    note = create_note(
-        db,
-        current_user.id,
-        notebook_id,
-        content=payload.content,
-        origin_message_id=payload.origin_message_id,
-    )
+    try:
+        note = create_note(
+            db,
+            current_user.id,
+            notebook_id,
+            content=payload.content,
+            origin_message_id=payload.origin_message_id,
+        )
+    except InvalidOriginMessageError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     if note is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
     return note
