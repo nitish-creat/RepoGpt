@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
+  BookmarkPlus,
+  Check,
   FileCode2,
   FileText,
   Loader2,
@@ -12,6 +14,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import MessageContent from "@/components/MessageContent";
 
@@ -41,6 +44,11 @@ export default function ChatPane({
   onRetryLoad,
   onSendMessage,
   onRetryLastQuestion,
+  onSaveMessageToNotes,
+  onClearChat,
+  suggestedQuestions = null,
+  draftToFill = null,
+  onDraftFilled = null,
   sending,
   hasActiveSources,
   multiSourceEnabled,
@@ -48,8 +56,23 @@ export default function ChatPane({
   isVisibleOnMobile,
 }) {
   const [input, setInput] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearingChat, setClearingChat] = useState(false);
+  const [savingMsgId, setSavingMsgId] = useState(null);
+  const [savedMsgIds, setSavedMsgIds] = useState({});
+  const [saveMsgErrors, setSaveMsgErrors] = useState({});
   const inputRef = useRef(null);
   const bottomRef = useRef(null);
+
+  useEffect(() => {
+    if (draftToFill && draftToFill.text) {
+      Promise.resolve().then(() => {
+        setInput(draftToFill.text);
+        inputRef.current?.focus();
+        onDraftFilled?.();
+      });
+    }
+  }, [draftToFill, onDraftFilled]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: "smooth" });
@@ -65,9 +88,41 @@ export default function ChatPane({
 
   function handleSuggestionClick(promptText) {
     if (!hasActiveSources || sending) return;
-    setInput(promptText);
-    inputRef.current?.focus();
+    onSendMessage?.(promptText);
   }
+
+  async function handleSaveToNotes(msg) {
+    if (!onSaveMessageToNotes || !msg?.id || savingMsgId === msg.id) return;
+    setSavingMsgId(msg.id);
+    setSaveMsgErrors((prev) => ({ ...prev, [msg.id]: "" }));
+    try {
+      await onSaveMessageToNotes(msg);
+      setSavedMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+    } catch (err) {
+      setSaveMsgErrors((prev) => ({
+        ...prev,
+        [msg.id]: err?.message || "Could not save to notes.",
+      }));
+    } finally {
+      setSavingMsgId(null);
+    }
+  }
+
+  async function handleConfirmClearChat() {
+    if (!onClearChat || clearingChat) return;
+    setClearingChat(true);
+    try {
+      await onClearChat();
+      setConfirmClear(false);
+    } finally {
+      setClearingChat(false);
+    }
+  }
+
+  const promptChips =
+    Array.isArray(suggestedQuestions) && suggestedQuestions.length > 0
+      ? suggestedQuestions
+      : SUGGESTED_PROMPTS;
 
   return (
     <section
@@ -81,9 +136,42 @@ export default function ChatPane({
           <MessageSquare size={17} className="text-primary" aria-hidden="true" />
           <h2 className="text-base font-semibold text-white">Chat</h2>
         </div>
-        <span className="text-xs font-mono text-[#958ea0]">
-          {hasActiveSources ? "Grounded Q&A" : "Sources required"}
-        </span>
+        <div className="flex items-center gap-2">
+          {messages.length > 0 && onClearChat && (
+            confirmClear ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={clearingChat}
+                  onClick={handleConfirmClearChat}
+                  className="px-2.5 py-1 rounded-lg bg-error/20 text-error text-sm font-medium hover:bg-error/30 cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {clearingChat ? "Clearing…" : "Confirm"}
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingChat}
+                  onClick={() => setConfirmClear(false)}
+                  className="px-2 py-1 rounded-lg text-[#cbc3d7] text-sm hover:bg-white/10 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm text-[#958ea0] hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                <span>Clear chat</span>
+              </button>
+            )
+          )}
+          <span className="text-xs font-mono text-[#958ea0]">
+            {hasActiveSources ? "Grounded Q&A" : "Sources required"}
+          </span>
+        </div>
       </div>
 
       {/* Aria-live region for assistive feedback */}
@@ -134,7 +222,7 @@ export default function ChatPane({
             </p>
 
             <div className="flex flex-wrap justify-center gap-2 max-w-[460px]">
-              {SUGGESTED_PROMPTS.map((promptText) => (
+              {promptChips.map((promptText) => (
                 <button
                   key={promptText}
                   type="button"
@@ -176,9 +264,29 @@ export default function ChatPane({
                   ) : (
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-mono font-semibold text-primary">
-                          RepoGPT
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-semibold text-primary">
+                            RepoGPT
+                          </span>
+                          {onSaveMessageToNotes && !msg._optimistic && (
+                            <button
+                              type="button"
+                              disabled={savingMsgId === msg.id}
+                              onClick={() => handleSaveToNotes(msg)}
+                              aria-label="Save answer to notes"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                              {savingMsgId === msg.id ? (
+                                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                              ) : savedMsgIds[msg.id] ? (
+                                <Check size={12} className="text-emerald-300" aria-hidden="true" />
+                              ) : (
+                                <BookmarkPlus size={12} aria-hidden="true" />
+                              )}
+                              <span>{savedMsgIds[msg.id] ? "Saved" : "Save to notes"}</span>
+                            </button>
+                          )}
+                        </div>
                         {msg.verification && verifyReason !== "no_matches" && (() => {
                           const vTier =
                             msg.verification?.tier ||
@@ -213,6 +321,12 @@ export default function ChatPane({
                       </div>
 
                       <MessageContent text={msg.content} />
+
+                      {saveMsgErrors[msg.id] && (
+                        <p role="alert" className="text-sm text-error">
+                          {saveMsgErrors[msg.id]}
+                        </p>
+                      )}
 
                       {citations.length > 0 && (
                         <div className="pt-2.5 border-t border-white/10 flex flex-wrap gap-2">

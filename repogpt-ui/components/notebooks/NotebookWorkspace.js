@@ -8,25 +8,23 @@ import {
   Check,
   Edit3,
   Loader2,
-  Network,
-  Plus,
   RefreshCw,
-  Sparkles,
-  StickyNote,
-  Trash2,
-  Workflow,
   X,
 } from "lucide-react";
 import UserMenu from "@/components/UserMenu";
 import CitationDrawer from "@/components/notebooks/CitationDrawer";
 import ChatPane from "@/components/notebooks/ChatPane";
 import SourcesPane from "@/components/notebooks/SourcesPane";
+import StudioPane from "@/components/notebooks/StudioPane";
 import {
   ApiError,
   chatNotebook,
+  clearMessages,
   createNote,
   deleteNote,
   deleteSource,
+  generateArtifact,
+  getArtifact,
   getMe,
   getNotebook,
   ingestDocumentSource,
@@ -38,37 +36,18 @@ import {
   updateSource,
 } from "@/lib/api";
 import { buildChatHistoryTurns, formatChatError } from "@/lib/sourceValidation";
+import { useArtifactPolling } from "@/lib/useArtifactPolling";
 import { useSourcePolling } from "@/lib/useSourcePolling";
-
-const COMING_SOON_CARDS = [
-  {
-    id: "overview",
-    title: "Overview",
-    description: "Auto-generated repository brief and key entry points.",
-    icon: Sparkles,
-  },
-  {
-    id: "mindmap",
-    title: "Mind map",
-    description: "Interactive concept graph across repos and docs.",
-    icon: Network,
-  },
-  {
-    id: "architecture",
-    title: "Architecture",
-    description: "Call flow and module boundary diagram.",
-    icon: Workflow,
-  },
-];
 
 export default function NotebookWorkspace({ notebookId }) {
   const [notebook, setNotebook] = useState(null);
   const [notebookLoading, setNotebookLoading] = useState(true);
   const [notebookError, setNotebookError] = useState("");
 
-  // Inline title editor
+  // Inline title & description editor
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
+  const [descDraft, setDescDraft] = useState("");
   const [savingTitle, setSavingTitle] = useState(false);
   const [titleError, setTitleError] = useState("");
 
@@ -89,6 +68,14 @@ export default function NotebookWorkspace({ notebookId }) {
   const [sendingChat, setSendingChat] = useState(false);
   const [chatError, setChatError] = useState(null);
   const [lastQuestion, setLastQuestion] = useState("");
+  const [draftToFill, setDraftToFill] = useState(null);
+
+  // Studio artifacts (overview, questions, briefing)
+  const [artifacts, setArtifacts] = useState({
+    overview: { status: "none", content: null, stale: false },
+    questions: { status: "none", content: null, stale: false },
+    briefing: { status: "none", content: null, stale: false },
+  });
 
   // Citation viewer drawer
   const [activeCitation, setActiveCitation] = useState(null);
@@ -106,6 +93,7 @@ export default function NotebookWorkspace({ notebookId }) {
       const data = await getNotebook(notebookId);
       setNotebook(data);
       setTitleDraft(data?.title || "");
+      setDescDraft(data?.description || "");
       setNotebookError("");
     } catch (err) {
       setNotebookError(
@@ -167,6 +155,22 @@ export default function NotebookWorkspace({ notebookId }) {
     }
   }, [notebookId]);
 
+  const loadArtifacts = useCallback(async () => {
+    const kinds = ["overview", "questions", "briefing"];
+    const results = await Promise.allSettled(
+      kinds.map((k) => getArtifact(notebookId, k))
+    );
+    setArtifacts((prev) => {
+      const next = { ...prev };
+      kinds.forEach((k, idx) => {
+        if (results[idx].status === "fulfilled" && results[idx].value) {
+          next[k] = results[idx].value;
+        }
+      });
+      return next;
+    });
+  }, [notebookId]);
+
   useEffect(() => {
     if (!notebookId) return;
     let active = true;
@@ -177,11 +181,12 @@ export default function NotebookWorkspace({ notebookId }) {
       loadMessages();
       loadNotes();
       loadAccountMeta();
+      loadArtifacts();
     });
     return () => {
       active = false;
     };
-  }, [notebookId, loadNotebook, loadSources, loadMessages, loadNotes, loadAccountMeta]);
+  }, [notebookId, loadNotebook, loadSources, loadMessages, loadNotes, loadAccountMeta, loadArtifacts]);
 
   const handlePolledStatus = useCallback((sourceId, statusData) => {
     setSources((prev) =>
@@ -201,20 +206,33 @@ export default function NotebookWorkspace({ notebookId }) {
     );
   }, []);
 
+  const handleArtifactUpdate = useCallback((kind, data) => {
+    if (!data) return;
+    setArtifacts((prev) => ({ ...prev, [kind]: data }));
+  }, []);
+
+  useArtifactPolling({
+    notebookId,
+    artifacts,
+    onArtifactUpdate: handleArtifactUpdate,
+  });
+
   useSourcePolling({
     sources,
     onStatusUpdate: handlePolledStatus,
     onSourceReady: () => {
       loadSources();
       loadAccountMeta();
+      loadArtifacts();
     },
   });
 
   async function handleSaveTitle(e) {
     e?.preventDefault();
     const cleaned = titleDraft.trim();
+    const cleanedDesc = descDraft.trim();
     if (!cleaned || !notebook) return;
-    if (cleaned === notebook.title) {
+    if (cleaned === notebook.title && cleanedDesc === (notebook.description || "")) {
       setEditingTitle(false);
       return;
     }
@@ -222,13 +240,17 @@ export default function NotebookWorkspace({ notebookId }) {
     setSavingTitle(true);
     setTitleError("");
     try {
-      const updated = await updateNotebook(notebookId, { title: cleaned });
+      const updated = await updateNotebook(notebookId, {
+        title: cleaned,
+        description: cleanedDesc || null,
+      });
       setNotebook(updated);
       setTitleDraft(updated.title);
+      setDescDraft(updated.description || "");
       setEditingTitle(false);
     } catch (err) {
       setTitleError(
-        err instanceof ApiError ? err.message : "Could not update title."
+        err instanceof ApiError ? err.message : "Could not update notebook."
       );
     } finally {
       setSavingTitle(false);
@@ -258,6 +280,7 @@ export default function NotebookWorkspace({ notebookId }) {
       setSources((prev) =>
         prev.map((s) => (s.id === source.id ? updated : s))
       );
+      loadArtifacts();
     } catch (err) {
       setSources((prev) =>
         prev.map((s) =>
@@ -280,6 +303,7 @@ export default function NotebookWorkspace({ notebookId }) {
     try {
       await deleteSource(source.id);
       loadAccountMeta();
+      loadArtifacts();
     } catch (err) {
       setSources(previous);
       setSourceActionError(
@@ -330,6 +354,59 @@ export default function NotebookWorkspace({ notebookId }) {
     } finally {
       setSendingChat(false);
     }
+  }
+
+  async function handleTriggerArtifact(kind, body = null) {
+    setArtifacts((prev) => ({
+      ...prev,
+      [kind]: { ...(prev[kind] || {}), kind, status: "pending", error: null },
+    }));
+    try {
+      const data = await generateArtifact(notebookId, kind, body);
+      setArtifacts((prev) => ({ ...prev, [kind]: data }));
+    } catch (err) {
+      setArtifacts((prev) => ({
+        ...prev,
+        [kind]: {
+          ...(prev[kind] || {}),
+          kind,
+          status: "failed",
+          error:
+            err instanceof ApiError
+              ? err.message
+              : `Could not generate ${kind}.`,
+        },
+      }));
+    }
+  }
+
+  async function handleSaveMessageToNotes(msg) {
+    const created = await createNote(notebookId, {
+      content: msg.content,
+      origin_message_id: msg.id,
+    });
+    setNotes((prev) => [created, ...prev]);
+  }
+
+  async function handleSaveBriefingAsNote(markdown) {
+    const created = await createNote(notebookId, { content: markdown });
+    setNotes((prev) => [created, ...prev]);
+  }
+
+  async function handleClearChat() {
+    await clearMessages(notebookId);
+    setMessages([]);
+    setChatError(null);
+    setLastQuestion("");
+  }
+
+  function handleSuggestedQuestionClick(questionText) {
+    setActiveTab("chat");
+    if (sendingChat) {
+      setDraftToFill({ text: questionText, nonce: Date.now() });
+      return;
+    }
+    handleSendChatMessage(questionText);
   }
 
   async function handleAddNote(e) {
@@ -458,7 +535,7 @@ export default function NotebookWorkspace({ notebookId }) {
             ) : editingTitle ? (
               <form
                 onSubmit={handleSaveTitle}
-                className="flex items-center gap-2 min-w-0 flex-1 max-w-[460px]"
+                className="flex flex-wrap items-center gap-2 min-w-0 flex-1 max-w-[640px]"
               >
                 <input
                   type="text"
@@ -467,6 +544,7 @@ export default function NotebookWorkspace({ notebookId }) {
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
                       setTitleDraft(notebook?.title || "");
+                      setDescDraft(notebook?.description || "");
                       setEditingTitle(false);
                       setTitleError("");
                     }
@@ -475,7 +553,17 @@ export default function NotebookWorkspace({ notebookId }) {
                   autoFocus
                   aria-label="Notebook title"
                   disabled={savingTitle}
-                  className="flex-1 min-w-0 rounded-lg bg-[#121524] border border-secondary/50 px-3 py-1.5 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  className="flex-1 min-w-[140px] rounded-lg bg-[#121524] border border-secondary/50 px-3 py-1.5 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                />
+                <input
+                  type="text"
+                  value={descDraft}
+                  onChange={(e) => setDescDraft(e.target.value)}
+                  maxLength={500}
+                  placeholder="Short description (optional)"
+                  aria-label="Notebook description"
+                  disabled={savingTitle}
+                  className="flex-1 min-w-[140px] rounded-lg bg-[#121524] border border-white/15 px-3 py-1.5 text-sm text-[#dfe2f3] placeholder:text-[#958ea0] focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                 />
                 <button
                   type="submit"
@@ -493,6 +581,7 @@ export default function NotebookWorkspace({ notebookId }) {
                   type="button"
                   onClick={() => {
                     setTitleDraft(notebook?.title || "");
+                    setDescDraft(notebook?.description || "");
                     setEditingTitle(false);
                     setTitleError("");
                   }}
@@ -505,18 +594,26 @@ export default function NotebookWorkspace({ notebookId }) {
               </form>
             ) : (
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-base sm:text-lg font-semibold text-white truncate">
-                  {notebook?.title || "Untitled notebook"}
-                </h1>
+                <div className="min-w-0">
+                  <h1 className="text-base sm:text-lg font-semibold text-white truncate">
+                    {notebook?.title || "Untitled notebook"}
+                  </h1>
+                  {notebook?.description && (
+                    <p className="text-xs text-[#958ea0] truncate hidden sm:block">
+                      {notebook.description}
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setTitleDraft(notebook?.title || "");
+                    setDescDraft(notebook?.description || "");
                     setTitleError("");
                     setEditingTitle(true);
                   }}
                   aria-label="Edit notebook title"
-                  title="Edit title"
+                  title="Edit title and description"
                   className="p-1.5 rounded-lg text-[#958ea0] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <Edit3 size={15} aria-hidden="true" />
@@ -615,6 +712,11 @@ export default function NotebookWorkspace({ notebookId }) {
               ? () => handleSendChatMessage(lastQuestion)
               : null
           }
+          onSaveMessageToNotes={handleSaveMessageToNotes}
+          onClearChat={handleClearChat}
+          suggestedQuestions={artifacts.questions?.content?.questions || null}
+          draftToFill={draftToFill}
+          onDraftFilled={() => setDraftToFill(null)}
           sending={sendingChat}
           hasActiveSources={hasActiveSources}
           multiSourceEnabled={multiSourceEnabled}
@@ -622,183 +724,33 @@ export default function NotebookWorkspace({ notebookId }) {
           isVisibleOnMobile={activeTab === "chat"}
         />
 
-        {/* PANE 3: Studio (Placeholders + Working Notes) */}
-        <section
-          aria-label="Studio"
-          className={`${
-            activeTab === "studio" ? "flex" : "hidden"
-          } lg:flex lg:col-span-4 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
-        >
-          <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2">
-              <StickyNote size={17} className="text-tertiary" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-white">Studio</h2>
-            </div>
-            <span className="text-xs font-mono text-[#958ea0]">
-              {notes.length} {notes.length === 1 ? "note" : "notes"}
-            </span>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-5">
-            {/* Coming soon cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-2.5">
-              {COMING_SOON_CARDS.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div
-                    key={card.id}
-                    className="rounded-xl border border-white/10 bg-white/[0.02] p-3 flex flex-col justify-between gap-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <Icon
-                        size={15}
-                        className="text-[#958ea0]"
-                        aria-hidden="true"
-                      />
-                      <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-[#cbc3d7]">
-                        Coming soon
-                      </span>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-[#dfe2f3]">
-                        {card.title}
-                      </p>
-                      <p className="text-xs text-[#958ea0] mt-0.5 line-clamp-2">
-                        {card.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Working Notes Section */}
-            <div className="border-t border-white/10 pt-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-white">Notes</h3>
-              </div>
-
-              {noteActionError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-error/30 bg-error-container/20 px-3.5 py-2.5 text-sm text-error flex items-start gap-2"
-                >
-                  <AlertCircle
-                    size={16}
-                    className="shrink-0 mt-0.5"
-                    aria-hidden="true"
-                  />
-                  <span>{noteActionError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleAddNote} className="space-y-2.5">
-                <label htmlFor="new-note-input" className="sr-only">
-                  Add a note
-                </label>
-                <textarea
-                  id="new-note-input"
-                  rows={3}
-                  maxLength={20000}
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                      handleAddNote(e);
-                    }
-                  }}
-                  placeholder="Write a note, decision, or snippet…"
-                  className="w-full rounded-xl bg-[#0a0e1a] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-[#958ea0] focus:outline-none focus:border-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 resize-y"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-[#958ea0]">
-                    Ctrl+Enter to save
-                  </span>
-                  <button
-                    type="submit"
-                    disabled={addingNote || !noteDraft.trim()}
-                    className="btn-primary-gradient px-3.5 py-2 rounded-xl text-sm font-medium text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-                  >
-                    {addingNote ? (
-                      <Loader2
-                        size={15}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Plus size={15} aria-hidden="true" />
-                    )}
-                    <span>Add note</span>
-                  </button>
-                </div>
-              </form>
-
-              {notesLoading && (
-                <div className="space-y-2.5 animate-pulse">
-                  {[0, 1].map((i) => (
-                    <div
-                      key={i}
-                      className="h-20 rounded-xl bg-white/[0.04] border border-white/5"
-                    />
-                  ))}
-                </div>
-              )}
-
-              {!notesLoading && notesError && (
-                <div className="rounded-xl border border-error/30 bg-error-container/15 p-4 text-sm text-error space-y-2">
-                  <p>{notesError}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotesLoading(true);
-                      loadNotes();
-                    }}
-                    className="inline-flex items-center gap-1.5 text-white hover:underline cursor-pointer"
-                  >
-                    <RefreshCw size={14} aria-hidden="true" />
-                    <span>Retry</span>
-                  </button>
-                </div>
-              )}
-
-              {!notesLoading && !notesError && notes.length === 0 && (
-                <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-5 text-center">
-                  <p className="text-sm text-[#958ea0]">
-                    No notes yet. Save key insights or code snippets above.
-                  </p>
-                </div>
-              )}
-
-              {!notesLoading && !notesError && notes.length > 0 && (
-                <ul className="space-y-2.5">
-                  {notes.map((note) => (
-                    <li
-                      key={note.id}
-                      className={`rounded-xl border border-white/10 bg-[#171b2d]/80 p-3.5 group transition-opacity ${
-                        note._optimistic ? "opacity-70" : "opacity-100"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <p className="text-sm text-[#dfe2f3] whitespace-pre-wrap break-words flex-1 leading-relaxed">
-                          {note.content}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteNote(note)}
-                          aria-label="Delete note"
-                          title="Delete note"
-                          className="p-1.5 rounded-lg text-[#958ea0] hover:text-error hover:bg-error/10 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                          <Trash2 size={15} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </section>
+        <StudioPane
+          hasActiveSources={hasActiveSources}
+          overviewArtifact={artifacts.overview}
+          questionsArtifact={artifacts.questions}
+          briefingArtifact={artifacts.briefing}
+          onRegenerateOverview={() => handleTriggerArtifact("overview")}
+          onRefreshQuestions={() => handleTriggerArtifact("questions")}
+          onQuestionClick={handleSuggestedQuestionClick}
+          onGenerateBriefing={(noteIds) =>
+            handleTriggerArtifact("briefing", { note_ids: noteIds })
+          }
+          onSaveBriefingAsNote={handleSaveBriefingAsNote}
+          notes={notes}
+          notesLoading={notesLoading}
+          notesError={notesError}
+          noteActionError={noteActionError}
+          noteDraft={noteDraft}
+          addingNote={addingNote}
+          onRetryLoadNotes={() => {
+            setNotesLoading(true);
+            loadNotes();
+          }}
+          onNoteDraftChange={setNoteDraft}
+          onAddNote={handleAddNote}
+          onDeleteNote={handleDeleteNote}
+          isVisibleOnMobile={activeTab === "studio"}
+        />
       </main>
 
       <CitationDrawer
