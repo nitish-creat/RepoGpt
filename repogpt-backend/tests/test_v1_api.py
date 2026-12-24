@@ -97,12 +97,13 @@ def test_v1_crud_and_validation(v1_env):
     assert me.status_code == 200
     me_data = me.json()
     assert me_data["id"] == str(user_a.id)
-    assert me_data["usage"] == {"sources": 0, "chunks": 0}
+    assert me_data["usage"] == {"sources": 0, "chunks": 0, "artifacts_today": 0}
     assert me_data["limits"] == {
         "max_sources_per_notebook": 15,
         "max_sources_per_user": 60,
         "max_chunks_per_user": 30000,
         "max_active_jobs_per_user": 8,
+        "max_artifacts_per_day": 20,
     }
 
     # Empty title -> 422

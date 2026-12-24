@@ -96,6 +96,7 @@ def _isolate_settings_from_dotenv(request, monkeypatch):
     clean = Settings(_env_file=None)
     for field_name in Settings.model_fields:
         monkeypatch.setattr(settings, field_name, getattr(clean, field_name))
+    monkeypatch.setattr(settings, "artifact_auto_generate", False)
 
     monkeypatch.setattr(db_session, "_engine", None)
     monkeypatch.setattr(db_session, "_SessionLocal", None)
@@ -118,12 +119,13 @@ def _reset_embedding_cache():
     test gets a fresh fake model instance instead of reusing stale state, and
     shut down any background ingest worker pool cleanly after each test.
     """
-    from app.services import embeddings, notebook_ingest
+    from app.services import artifacts, embeddings, notebook_ingest
 
     if hasattr(embeddings._get_model, "cache_clear"):
         embeddings._get_model.cache_clear()
     yield
     notebook_ingest._reset_ingest_coordinator()
+    artifacts.reset_artifact_runtime()
     if hasattr(embeddings._get_model, "cache_clear"):
         embeddings._get_model.cache_clear()
 
