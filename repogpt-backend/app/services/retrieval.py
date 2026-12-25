@@ -721,6 +721,11 @@ def search_with_metadata(
     notebook_id: uuid.UUID,
     query: str,
     top_k: int = 8,
+    *,
+    enable_source_routing: bool = True,
+    enable_rerank_boosts: bool = True,
+    enable_source_diversity: bool = True,
+    query_vector: Optional[list[float]] = None,
 ) -> dict[str, Any]:
     """
     Retrieves relevant chunks inside user's notebook from enabled, ready sources
@@ -757,7 +762,10 @@ def search_with_metadata(
         )
         active_sources = matching_sources
 
-    target_source, target_confidence = _match_mentioned_source(query, active_sources)
+    if enable_source_routing:
+        target_source, target_confidence = _match_mentioned_source(query, active_sources)
+    else:
+        target_source, target_confidence = None, None
     targeted_meta = (
         {
             "id": str(target_source.id),
@@ -787,7 +795,8 @@ def search_with_metadata(
                 "mode": "targeted_overview",
             }
 
-    query_vector = embed_text(query)
+    if query_vector is None:
+        query_vector = embed_text(query)
     if len(query_vector) != settings.embedding_dimension:
         raise EmbeddingMismatchError(
             f"Query embedding dimension {len(query_vector)} does not match expected {settings.embedding_dimension}."
@@ -832,7 +841,7 @@ def search_with_metadata(
     )
 
     min_per_source = 0
-    if not restricted and len(search_sources) > 1:
+    if enable_source_diversity and not restricted and len(search_sources) > 1:
         min_per_source = max(1, min(2, top_k // len(search_sources)))
         # Ensure tiny sources (e.g. a 3-chunk PDF) aren't squeezed out of global fetch_k
         # using ONE batched query across all missing sources.
@@ -868,40 +877,44 @@ def search_with_metadata(
 
     has_repo_sources = any(s.type == "repo" for s in search_sources)
 
-    if query_numbers and has_repo_sources:
-        for c in candidates:
-            if c["metadata"].get("source_type") == "repo" and any(
-                num in c["metadata"]["file_path"] for num in query_numbers
-            ):
-                c["similarity"] += _NUMBER_MATCH_BOOST
+    if enable_rerank_boosts:
+        if query_numbers and has_repo_sources:
+            for c in candidates:
+                if c["metadata"].get("source_type") == "repo" and any(
+                    num in c["metadata"]["file_path"] for num in query_numbers
+                ):
+                    c["similarity"] += _NUMBER_MATCH_BOOST
 
-    if _wants_code(query) and has_repo_sources:
-        code_only = [
-            c
-            for c in candidates
-            if not (
-                c["metadata"].get("is_doc", False)
-                and c["metadata"].get("source_type", "repo") == "repo"
-            )
-        ]
-        if code_only:
-            candidates = code_only
-    elif has_repo_sources:
-        for c in candidates:
-            if (
-                c["metadata"].get("is_doc", False)
-                and c["metadata"].get("source_type", "repo") == "repo"
-            ):
-                c["similarity"] -= RAW_BLOCK_PENALTY
+        if _wants_code(query) and has_repo_sources:
+            code_only = [
+                c
+                for c in candidates
+                if not (
+                    c["metadata"].get("is_doc", False)
+                    and c["metadata"].get("source_type", "repo") == "repo"
+                )
+            ]
+            if code_only:
+                candidates = code_only
+        elif has_repo_sources:
+            for c in candidates:
+                if (
+                    c["metadata"].get("is_doc", False)
+                    and c["metadata"].get("source_type", "repo") == "repo"
+                ):
+                    c["similarity"] -= RAW_BLOCK_PENALTY
 
     candidates.sort(key=lambda c: c["similarity"], reverse=True)
-    matches = _apply_per_source_cap(
-        candidates,
-        top_k=top_k,
-        num_enabled_sources=len(search_sources),
-        min_per_source=min_per_source,
-        min_similarity=float(getattr(settings, "min_source_similarity", 0.28)),
-    )
+    if enable_source_diversity:
+        matches = _apply_per_source_cap(
+            candidates,
+            top_k=top_k,
+            num_enabled_sources=len(search_sources),
+            min_per_source=min_per_source,
+            min_similarity=float(getattr(settings, "min_source_similarity", 0.28)),
+        )
+    else:
+        matches = candidates[:top_k]
     return {
         "matches": matches,
         "active_sources": active_sources,

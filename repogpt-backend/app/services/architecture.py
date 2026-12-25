@@ -95,10 +95,13 @@ _GO_QUOTED_RE = re.compile(r'"([^"]+)"')
 _GO_MOD_RE = re.compile(r"^\s*module\s+(\S+)", re.MULTILINE)
 
 _ENTRY_BASENAMES = {
-    "main.py", "app.py", "server.py", "wsgi.py", "asgi.py", "manage.py",
-    "__main__.py", "index.js", "index.ts", "index.jsx", "index.tsx",
-    "main.js", "main.ts", "server.js", "server.ts", "dockerfile",
-    "docker-compose.yml", "docker-compose.yaml",
+    "main.py", "app.py", "manage.py", "__main__.py",
+    "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+}
+_ROOT_ONLY_ENTRY_BASENAMES = {
+    "server.py", "wsgi.py", "asgi.py",
+    "index.js", "index.ts", "index.jsx", "index.tsx",
+    "main.js", "main.ts", "server.js", "server.ts",
 }
 
 _UNTRUSTED_DATA_RULE = (
@@ -193,10 +196,17 @@ def _is_entry_point(norm_path: str, package_entry_paths: set[str]) -> bool:
     if norm_path in package_entry_paths:
         return True
     low = norm_path.lower()
-    name = PurePosixPath(low).name
+    parts = low.split("/")
+    name = parts[-1]
     if name in _ENTRY_BASENAMES:
         return True
+    # index.* / server.* / wsgi.py / asgi.py only count at repo root or package root (depth <= 1),
+    # never inside helper dirs like lib/supabase/server.js or components/ui/index.js.
+    if name in _ROOT_ONLY_ENTRY_BASENAMES and len(parts) <= 2:
+        return True
     if re.search(r"(?:^|/)app/(?:.*/)?page\.(?:js|jsx|ts|tsx)$", low):
+        return True
+    if re.search(r"(?:^|/)pages/index\.(?:js|jsx|ts|tsx)$", low):
         return True
     return False
 
