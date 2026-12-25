@@ -11,6 +11,7 @@ from app.api.v1.schemas import (
 )
 from app.auth import CurrentUser, get_current_user
 from app.core.config import settings
+from app.core.rate_limit import enforce_user_ai_rate_limit
 from app.db.repositories import (
     clear_messages,
     create_message,
@@ -76,7 +77,11 @@ def post_notebook_message(
     return msg
 
 
-@router.post("/notebooks/{notebook_id}/chat", response_model=ChatQueryResponse)
+@router.post(
+    "/notebooks/{notebook_id}/chat",
+    response_model=ChatQueryResponse,
+    dependencies=[Depends(enforce_user_ai_rate_limit)],
+)
 def chat_with_notebook(
     notebook_id: uuid.UUID,
     payload: ChatQueryRequest,

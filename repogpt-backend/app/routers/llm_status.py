@@ -1,10 +1,11 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from app.core.config import settings, is_valid_key
+from app.core.rate_limit import enforce_public_ip_rate_limit
 
 router = APIRouter(prefix="/api/llm", tags=["llm"])
 
 
-@router.get("/status")
+@router.get("/status", dependencies=[Depends(enforce_public_ip_rate_limit)])
 def get_llm_status():
     """
     Returns the current LLM provider, active model name, configuration status,

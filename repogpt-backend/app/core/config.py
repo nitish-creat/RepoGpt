@@ -82,8 +82,18 @@ class Settings(BaseSettings):
         return True
 
     @property
+    def is_supabase_configured(self) -> bool:
+        if not self.supabase_url:
+            return False
+        low = self.supabase_url.strip().lower()
+        if not low or not low.startswith(("http://", "https://")) or "your-project" in low or "<" in low:
+            return False
+        return True
+
+    @property
     def cors_origins_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o for o in origins if o != "*"]
 
     # Backward-compatible aliases for storage paths:
     # Both new names (REPOS_STORAGE_DIR, DOCUMENTS_STORAGE_DIR)
@@ -135,6 +145,8 @@ class Settings(BaseSettings):
     embedding_dimension: int = 768
     daily_query_limit: int = 50
     daily_artifact_limit: int = 20
+    rate_limit_user_per_minute: int = 20
+    rate_limit_ip_per_minute: int = 60
     artifact_timeout_seconds: int = 90
     artifact_debounce_seconds: float = 2.0
     artifact_auto_generate: bool = True
@@ -146,7 +158,7 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_embedding_batch_size: int = 100
     embedding_device: Literal["auto", "cpu", "cuda"] = "auto"
-    embedding_batch_size_cpu: int = 32
+    embedding_batch_size_cpu: int = 16
     embedding_batch_size_gpu: int = 64
     embedding_max_seq_length: int = 256
 

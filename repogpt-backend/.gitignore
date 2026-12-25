@@ -12,6 +12,7 @@ htmlcov/
 .env
 .env.*
 !.env.example
+!.env.example.prod
 
 # Local data — repo clones, documents, and vector DB shouldn't be in git
 storage/repos/*

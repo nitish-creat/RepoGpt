@@ -8,6 +8,7 @@ from app.db.repositories.chats import clear_messages, create_message, get_or_cre
 from app.db.repositories.notebooks import (
     count_notebooks,
     create_notebook,
+    delete_all_user_data,
     delete_notebook,
     get_notebook,
     list_notebooks,
@@ -45,6 +46,7 @@ __all__ = [
     "create_notebook",
     "create_note",
     "create_source",
+    "delete_all_user_data",
     "delete_notebook",
     "delete_note",
     "delete_source",

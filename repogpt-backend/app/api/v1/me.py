@@ -1,10 +1,15 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.v1.schemas import UserLimits, UserMeResponse, UserUsage
+from app.api.v1.schemas import DeleteUserDataResponse, UserLimits, UserMeResponse, UserUsage
 from app.auth import CurrentUser, get_current_user
 from app.core.config import settings
-from app.db.repositories import count_chunks_for_user, count_sources_for_user, get_daily_artifacts
+from app.db.repositories import (
+    count_chunks_for_user,
+    count_sources_for_user,
+    delete_all_user_data,
+    get_daily_artifacts,
+)
 from app.db.session import get_db
 
 router = APIRouter(tags=["v1-auth"])
@@ -31,3 +36,12 @@ def get_me(
             max_artifacts_per_day=settings.daily_artifact_limit,
         ),
     )
+
+
+@router.delete("/me/data", response_model=DeleteUserDataResponse)
+def delete_my_data(
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    counts = delete_all_user_data(db, current_user.id)
+    return DeleteUserDataResponse(deleted=counts)

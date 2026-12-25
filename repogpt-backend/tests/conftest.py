@@ -119,11 +119,14 @@ def _reset_embedding_cache():
     test gets a fresh fake model instance instead of reusing stale state, and
     shut down any background ingest worker pool cleanly after each test.
     """
+    from app.core.rate_limit import reset_rate_limiters
     from app.services import artifacts, embeddings, notebook_ingest
 
     if hasattr(embeddings._get_model, "cache_clear"):
         embeddings._get_model.cache_clear()
+    reset_rate_limiters()
     yield
+    reset_rate_limiters()
     notebook_ingest._reset_ingest_coordinator()
     artifacts.reset_artifact_runtime()
     if hasattr(embeddings._get_model, "cache_clear"):

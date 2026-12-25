@@ -21,11 +21,31 @@ _engine: Optional[Engine] = None
 _SessionLocal: Optional[sessionmaker[Session]] = None
 
 
+def get_postgres_connect_args(url: Optional[str]) -> dict:
+    """
+    Disables psycopg3 server-side prepared statements when connecting to
+    Postgres so Supabase Session (5432) and Transaction (6543) poolers work.
+    """
+    low = (url or "").strip().lower()
+    if low.startswith("postgres"):
+        return {"prepare_threshold": None}
+    return {}
+
+
 def validate_db_startup() -> None:
-    """Logs one clear warning at startup if DATABASE_URL is missing or a placeholder."""
+    """Logs clear warnings at startup if required DB or auth config is missing or unsafe."""
     if not settings.is_database_configured:
         logger.warning(
-            "DATABASE_URL is not configured — /api/v1/* routes will return 503 while legacy routes remain active."
+            "DATABASE_URL is not configured — /api/v1/* routes will return 503."
+        )
+    if not settings.is_supabase_configured:
+        logger.warning(
+            "SUPABASE_URL is not configured — JWT verification will reject protected /api/v1/* requests."
+        )
+    raw_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+    if "*" in raw_origins:
+        logger.warning(
+            "Wildcard '*' in CORS_ORIGINS is ignored; configure explicit frontend origin(s)."
         )
 
 
@@ -40,6 +60,7 @@ def _ensure_engine() -> Optional[Engine]:
         pool_pre_ping=True,
         pool_size=5,
         max_overflow=10,
+        connect_args=get_postgres_connect_args(settings.database_url),
     )
     _SessionLocal = sessionmaker(
         bind=_engine,
