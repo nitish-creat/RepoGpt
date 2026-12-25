@@ -139,7 +139,7 @@ describe("StudioPane Mind map card states", () => {
     expect(emptyHtml).toContain("Mind map");
     expect(emptyHtml).toContain("Generate");
     expect(emptyHtml).toContain("Architecture");
-    expect(emptyHtml).toContain("Coming soon");
+    expect(emptyHtml).not.toContain("Coming soon");
 
     const pendingHtml = renderToStaticMarkup(
       React.createElement(StudioPane, {

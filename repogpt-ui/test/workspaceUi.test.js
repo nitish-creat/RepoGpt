@@ -329,7 +329,7 @@ describe("CitationDrawer & helpers", () => {
 });
 
 describe("StudioPane & Day 6 ChatPane controls", () => {
-  it("renders empty state when no ready sources and keeps Architecture Coming soon", () => {
+  it("renders empty states for Mind map and Architecture without Coming soon placeholders", () => {
     const html = renderToStaticMarkup(
       React.createElement(StudioPane, {
         hasActiveSources: false,
@@ -348,7 +348,8 @@ describe("StudioPane & Day 6 ChatPane controls", () => {
     expect(html).toContain("auto-generate an overview and suggested questions");
     expect(html).toContain("Mind map");
     expect(html).toContain("Architecture");
-    expect(html).toContain("Coming soon");
+    expect(html).toContain("Add a GitHub repo to see its architecture.");
+    expect(html).not.toContain("Coming soon");
     expect(html).toContain("No notes yet");
   });
 
