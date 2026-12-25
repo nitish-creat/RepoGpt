@@ -70,12 +70,14 @@ export default function NotebookWorkspace({ notebookId }) {
   const [lastQuestion, setLastQuestion] = useState("");
   const [draftToFill, setDraftToFill] = useState(null);
 
-  // Studio artifacts (overview, questions, briefing)
+  // Studio artifacts (overview, questions, briefing, mindmap)
   const [artifacts, setArtifacts] = useState({
     overview: { status: "none", content: null, stale: false },
     questions: { status: "none", content: null, stale: false },
     briefing: { status: "none", content: null, stale: false },
+    mindmap: { status: "none", content: null, stale: false },
   });
+  const [highlightedSourceId, setHighlightedSourceId] = useState(null);
 
   // Citation viewer drawer
   const [activeCitation, setActiveCitation] = useState(null);
@@ -156,7 +158,7 @@ export default function NotebookWorkspace({ notebookId }) {
   }, [notebookId]);
 
   const loadArtifacts = useCallback(async () => {
-    const kinds = ["overview", "questions", "briefing"];
+    const kinds = ["overview", "questions", "briefing", "mindmap"];
     const results = await Promise.allSettled(
       kinds.map((k) => getArtifact(notebookId, k))
     );
@@ -407,6 +409,15 @@ export default function NotebookWorkspace({ notebookId }) {
       return;
     }
     handleSendChatMessage(questionText);
+  }
+
+  function handleSelectSourceFromMindMap(sourceId) {
+    if (!sourceId) return;
+    setHighlightedSourceId(sourceId);
+    setActiveTab("sources");
+    setTimeout(() => {
+      setHighlightedSourceId((prev) => (prev === sourceId ? null : prev));
+    }, 3000);
   }
 
   async function handleAddNote(e) {
@@ -683,6 +694,7 @@ export default function NotebookWorkspace({ notebookId }) {
                 }
               : null
           }
+          highlightedSourceId={highlightedSourceId}
           loading={sourcesLoading}
           error={sourcesError}
           actionError={sourceActionError}
@@ -726,9 +738,11 @@ export default function NotebookWorkspace({ notebookId }) {
 
         <StudioPane
           hasActiveSources={hasActiveSources}
+          sources={sources}
           overviewArtifact={artifacts.overview}
           questionsArtifact={artifacts.questions}
           briefingArtifact={artifacts.briefing}
+          mindMapArtifact={artifacts.mindmap}
           onRegenerateOverview={() => handleTriggerArtifact("overview")}
           onRefreshQuestions={() => handleTriggerArtifact("questions")}
           onQuestionClick={handleSuggestedQuestionClick}
@@ -736,6 +750,8 @@ export default function NotebookWorkspace({ notebookId }) {
             handleTriggerArtifact("briefing", { note_ids: noteIds })
           }
           onSaveBriefingAsNote={handleSaveBriefingAsNote}
+          onGenerateMindMap={() => handleTriggerArtifact("mindmap")}
+          onSelectSource={handleSelectSourceFromMindMap}
           notes={notes}
           notesLoading={notesLoading}
           notesError={notesError}

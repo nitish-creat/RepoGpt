@@ -310,4 +310,12 @@ export function generateArtifact(notebookId, kind, body = null) {
   );
 }
 
+export function getMindMap(notebookId) {
+  return getArtifact(notebookId, "mindmap");
+}
+
+export function generateMindMap(notebookId) {
+  return generateArtifact(notebookId, "mindmap");
+}
+
 export { ApiError };
