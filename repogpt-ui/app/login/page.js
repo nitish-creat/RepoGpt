@@ -168,10 +168,23 @@ function LoginContent() {
             )}
           </button>
 
-          <div className="mt-6 pt-5 border-t border-white/10 flex items-start gap-2.5 text-xs text-[#cbc3d7]/75 leading-relaxed">
-            <ShieldCheck size={16} className="text-secondary shrink-0 mt-0.5" aria-hidden="true" />
-            <p>
-              We only request basic profile and email access to isolate your notebooks. RepoGPT never pushes commits or requests write access to your repositories.
+          <div className="mt-6 pt-5 border-t border-white/10 space-y-3 text-xs text-[#cbc3d7]/75 leading-relaxed">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck size={16} className="text-secondary shrink-0 mt-0.5" aria-hidden="true" />
+              <p>
+                We only request basic GitHub profile and email access to isolate your notebooks. Do not upload confidential data (free-tier AI inference sends snippets to Google Gemini).
+              </p>
+            </div>
+            <p className="text-center text-[#958ea0]">
+              By signing in, you agree to our{" "}
+              <Link href="/terms" className="text-[#cbc3d7] hover:text-white underline">
+                Terms
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy" className="text-[#cbc3d7] hover:text-white underline">
+                Privacy Policy
+              </Link>
+              .
             </p>
           </div>
         </main>

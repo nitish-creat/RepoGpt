@@ -15,7 +15,10 @@ vi.mock("@/lib/supabase/client", () => ({
 import {
   ApiError,
   apiFetch,
+  checkBackendHealth,
   createNotebook,
+  deleteMyData,
+  isBackendWakingError,
   listNotebooks,
 } from "@/lib/api";
 
@@ -130,5 +133,27 @@ describe("apiFetch", () => {
       status: 503,
       message: "The service is temporarily unavailable. Please try again in a moment.",
     });
+  });
+
+  it("calls DELETE /api/v1/me/data and probes /health cleanly", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ deleted: { notebooks: 2, sources: 3 } }),
+      })
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await deleteMyData();
+    expect(res.deleted.notebooks).toBe(2);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/v1\/me\/data$/);
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+
+    const health = await checkBackendHealth();
+    expect(health).toEqual({ ok: true, status: 200 });
+    expect(isBackendWakingError(new ApiError("sleep", 503))).toBe(true);
+    expect(isBackendWakingError(new ApiError("bad request", 400))).toBe(false);
   });
 });

@@ -8,11 +8,35 @@ import { createClient } from "@/lib/supabase/client";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(message, status) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+  }
+}
+
+export function isBackendWakingError(err) {
+  if (!err) return false;
+  if (err instanceof ApiError) {
+    return err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  return false;
+}
+
+export async function checkBackendHealth(timeoutMs = 5000) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/health`, {
+      method: "GET",
+      signal: controller?.signal,
+    });
+    return { ok: Boolean(res?.ok), status: res?.status || 0 };
+  } catch {
+    return { ok: false, status: 0 };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -71,8 +95,10 @@ function getFriendlyStatusMessage(status, detail) {
 function redirectToLogin() {
   if (typeof window === "undefined" || !window.location) return;
   if (typeof window.location.assign === "function") {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/login");
   } else {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = "/login";
   }
 }
@@ -152,6 +178,10 @@ export async function apiFetch(path, opts = {}) {
 
 export function getMe() {
   return apiFetch("/api/v1/me", { method: "GET" });
+}
+
+export function deleteMyData() {
+  return apiFetch("/api/v1/me/data", { method: "DELETE" });
 }
 
 export function listNotebooks() {
@@ -330,5 +360,3 @@ export function generateArchitecture(notebookId, sourceId = null) {
     sourceId ? { source_id: sourceId } : null
   );
 }
-
-export { ApiError };

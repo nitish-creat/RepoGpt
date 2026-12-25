@@ -68,6 +68,9 @@ describe("NotebooksView", () => {
 
     expect(html).toContain("Create your first notebook");
     expect(html).toContain("0 / 10 notebooks");
+    expect(html).toContain("Delete my data");
+    expect(html).toContain('/privacy');
+    expect(html).toContain('/terms');
     expect(html).not.toContain("Legacy repo chat");
   });
 

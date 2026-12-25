@@ -41,7 +41,7 @@ export default function ChatMockup() {
                   <div className="w-3 h-3 rounded-full bg-[#27c93f]/80" />
                   <div className="h-4 w-px bg-white/10 mx-2" />
                   <div className="flex items-center gap-2 text-xs font-mono text-[#cbc3d7]">
-                    <span className="text-[#5de6ff]">astral-sh/uv</span>
+                    <span className="text-[#5de6ff]">nitish-creat/RepoGpt</span>
                     <span className="text-white/30">/</span>
                     <span className="text-white/70">main</span>
                   </div>
@@ -49,8 +49,8 @@ export default function ChatMockup() {
 
                 <div className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    AST Synced (84,210 symbols)
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Preview · Sources Ready
                   </span>
                 </div>
               </div>
@@ -153,7 +153,7 @@ export default function ChatMockup() {
                   <div className="pt-4 border-t border-white/[0.06]">
                     <div className="rounded-xl bg-[#171b28]/60 border border-white/[0.1] px-4 py-2.5 flex items-center justify-between shadow-inner">
                       <span className="text-xs text-[#cbc3d7]/50 font-mono">
-                        Ask any question about astral-sh/uv AST...
+                        Ask any question across enabled sources...
                       </span>
                       <div className="w-6 h-6 rounded-lg bg-primary/30 flex items-center justify-center text-primary">
                         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
