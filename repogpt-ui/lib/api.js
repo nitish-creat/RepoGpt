@@ -292,9 +292,10 @@ export function clearMessages(notebookId) {
   );
 }
 
-export function getArtifact(notebookId, kind) {
+export function getArtifact(notebookId, kind, sourceId = null) {
+  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
   return apiFetch(
-    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/artifacts/${encodeURIComponent(kind)}`,
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/artifacts/${encodeURIComponent(kind)}${query}`,
     { method: "GET" }
   );
 }
@@ -316,6 +317,18 @@ export function getMindMap(notebookId) {
 
 export function generateMindMap(notebookId) {
   return generateArtifact(notebookId, "mindmap");
+}
+
+export function getArchitecture(notebookId, sourceId = null) {
+  return getArtifact(notebookId, "architecture", sourceId);
+}
+
+export function generateArchitecture(notebookId, sourceId = null) {
+  return generateArtifact(
+    notebookId,
+    "architecture",
+    sourceId ? { source_id: sourceId } : null
+  );
 }
 
 export { ApiError };

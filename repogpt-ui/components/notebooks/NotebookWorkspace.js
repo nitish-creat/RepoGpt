@@ -70,13 +70,15 @@ export default function NotebookWorkspace({ notebookId }) {
   const [lastQuestion, setLastQuestion] = useState("");
   const [draftToFill, setDraftToFill] = useState(null);
 
-  // Studio artifacts (overview, questions, briefing, mindmap)
+  // Studio artifacts (overview, questions, briefing, mindmap, architecture)
   const [artifacts, setArtifacts] = useState({
     overview: { status: "none", content: null, stale: false },
     questions: { status: "none", content: null, stale: false },
     briefing: { status: "none", content: null, stale: false },
     mindmap: { status: "none", content: null, stale: false },
+    architecture: { status: "none", content: null, stale: false },
   });
+  const [selectedArchSourceId, setSelectedArchSourceId] = useState(null);
   const [highlightedSourceId, setHighlightedSourceId] = useState(null);
 
   // Citation viewer drawer
@@ -157,10 +159,16 @@ export default function NotebookWorkspace({ notebookId }) {
     }
   }, [notebookId]);
 
-  const loadArtifacts = useCallback(async () => {
-    const kinds = ["overview", "questions", "briefing", "mindmap"];
+  const loadArtifacts = useCallback(async (archSourceOverride = undefined) => {
+    const kinds = ["overview", "questions", "briefing", "mindmap", "architecture"];
+    const archSid =
+      archSourceOverride !== undefined ? archSourceOverride : selectedArchSourceId;
     const results = await Promise.allSettled(
-      kinds.map((k) => getArtifact(notebookId, k))
+      kinds.map((k) =>
+        k === "architecture"
+          ? getArtifact(notebookId, k, archSid)
+          : getArtifact(notebookId, k)
+      )
     );
     setArtifacts((prev) => {
       const next = { ...prev };
@@ -171,7 +179,7 @@ export default function NotebookWorkspace({ notebookId }) {
       });
       return next;
     });
-  }, [notebookId]);
+  }, [notebookId, selectedArchSourceId]);
 
   useEffect(() => {
     if (!notebookId) return;
@@ -217,6 +225,7 @@ export default function NotebookWorkspace({ notebookId }) {
     notebookId,
     artifacts,
     onArtifactUpdate: handleArtifactUpdate,
+    architectureSourceId: selectedArchSourceId,
   });
 
   useSourcePolling({
@@ -409,6 +418,34 @@ export default function NotebookWorkspace({ notebookId }) {
       return;
     }
     handleSendChatMessage(questionText);
+  }
+
+  function handleSelectArchSource(sourceId) {
+    setSelectedArchSourceId(sourceId || null);
+    if (sourceId) {
+      getArtifact(notebookId, "architecture", sourceId)
+        .then((data) => {
+          if (data) setArtifacts((prev) => ({ ...prev, architecture: data }));
+        })
+        .catch(() => {});
+    }
+  }
+
+  function handleOpenFileFromArch(sourceId, filePath) {
+    const src = sources.find((s) => s.id === sourceId);
+    setActiveCitation({
+      source_id: sourceId,
+      source_title: src?.title || "Repository",
+      source_type: "repo",
+      file_path: filePath,
+      start_line: 1,
+      end_line: 1,
+    });
+  }
+
+  function handleAskAboutModule(promptText) {
+    setActiveTab("chat");
+    setDraftToFill({ text: promptText, nonce: Date.now() });
   }
 
   function handleSelectSourceFromMindMap(sourceId) {
@@ -743,6 +780,15 @@ export default function NotebookWorkspace({ notebookId }) {
           questionsArtifact={artifacts.questions}
           briefingArtifact={artifacts.briefing}
           mindMapArtifact={artifacts.mindmap}
+          architectureArtifact={artifacts.architecture}
+          selectedArchSourceId={selectedArchSourceId}
+          onSelectArchSourceId={handleSelectArchSource}
+          onGenerateArchitecture={(sid) => {
+            setSelectedArchSourceId(sid);
+            handleTriggerArtifact("architecture", { source_id: sid });
+          }}
+          onOpenFile={handleOpenFileFromArch}
+          onAskAboutModule={handleAskAboutModule}
           onRegenerateOverview={() => handleTriggerArtifact("overview")}
           onRefreshQuestions={() => handleTriggerArtifact("questions")}
           onQuestionClick={handleSuggestedQuestionClick}
