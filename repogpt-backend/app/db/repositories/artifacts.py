@@ -9,18 +9,22 @@ from app.db.models import Artifact
 
 
 def get_artifact(
-    db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID, kind: str
+    db: Session,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    kind: str,
+    source_id: Optional[uuid.UUID] = None,
 ) -> Optional[Artifact]:
-    stmt = (
-        select(Artifact)
-        .where(
-            Artifact.user_id == user_id,
-            Artifact.notebook_id == notebook_id,
-            Artifact.kind == kind,
-        )
-        .order_by(Artifact.updated_at.desc())
-        .limit(1)
+    stmt = select(Artifact).where(
+        Artifact.user_id == user_id,
+        Artifact.notebook_id == notebook_id,
+        Artifact.kind == kind,
     )
+    if source_id is not None:
+        stmt = stmt.where(Artifact.source_id == source_id)
+    else:
+        stmt = stmt.where(Artifact.source_id.is_(None))
+    stmt = stmt.order_by(Artifact.updated_at.desc()).limit(1)
     return db.scalar(stmt)
 
 
@@ -31,9 +35,10 @@ def upsert_pending_artifact(
     kind: str,
     *,
     sources_hash: str,
+    source_id: Optional[uuid.UUID] = None,
     extra_content: Optional[dict[str, Any]] = None,
 ) -> Artifact:
-    row = get_artifact(db, user_id, notebook_id, kind)
+    row = get_artifact(db, user_id, notebook_id, kind, source_id=source_id)
     now = datetime.now(timezone.utc)
     if row is None:
         content: dict[str, Any] = {"sources_hash": sources_hash}
@@ -41,7 +46,7 @@ def upsert_pending_artifact(
             content.update(extra_content)
         row = Artifact(
             notebook_id=notebook_id,
-            source_id=None,
+            source_id=source_id,
             user_id=user_id,
             kind=kind,
             content=content,
