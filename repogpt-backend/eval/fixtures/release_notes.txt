@@ -1,0 +1,14 @@
+Meridian Platform Release Notes
+
+Version 4.2.0 (Released 2026-03-18)
+- Added incremental webhook retries with exponential backoff (base delay 3 seconds, max 6 attempts).
+- Reduced cold-start latency on worker pools from 4.8 seconds to 1.9 seconds.
+- Deprecated legacy v1 token endpoint `/oauth/legacy-token`; hard removal scheduled for 2026-09-30.
+
+Version 4.1.0 (Released 2026-01-22)
+- Introduced batch export jobs up to 50,000 records per request via gzipped NDJSON.
+- Added role-based audit log filtering by actor ID and event category.
+
+Version 4.0.0 (Released 2025-11-05)
+- Breaking change: switched default timestamp serialization from Unix epoch seconds to ISO-8601 UTC strings.
+- Minimum supported PostgreSQL version raised from 14 to 16.

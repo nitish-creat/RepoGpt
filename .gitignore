@@ -32,6 +32,10 @@ repogpt-backend/storage/documents/*
 !repogpt-backend/storage/chroma/.gitkeep
 !repogpt-backend/storage/documents/.gitkeep
 
+# Eval timestamped outputs (keep latest.json committed)
+repogpt-backend/eval/results/*.json
+!repogpt-backend/eval/results/latest.json
+
 # Logs, OS, IDEs, and local agent/tool files
 *.log
 .DS_Store
