@@ -1,0 +1,17 @@
+title = "RepoGPT gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known synthetic unit-test dummy key patterns in tests/"
+paths = [
+  '''^repogpt-backend/tests/test_llm\.py$''',
+  '''^repogpt-backend/tests/test_security_audit\.py$''',
+  '''^repogpt-backend/tests/test_deploy_config\.py$''',
+]
+regexes = [
+  '''AIzaSyD[-_]?(actual-api-key-test|TEST_SECRET_KEY_12345)''',
+  '''super-test-hs256-secret-value-123456''',
+  '''super_secret_pw''',
+]

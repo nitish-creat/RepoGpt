@@ -2,7 +2,7 @@ import os
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import v1_router
 from app.api.v1.schemas import MAX_QUESTION_CHARS
 from app.core.config import settings
+from app.core.rate_limit import enforce_public_ip_rate_limit
 from app.db.session import check_db_connection, validate_db_startup
 from app.routers import llm_status
 from app.services.embeddings import warmup_embeddings
@@ -62,11 +63,11 @@ def create_app() -> FastAPI:
             errors.append(err)
         return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
-    @application.get("/health")
+    @application.get("/health", dependencies=[Depends(enforce_public_ip_rate_limit)])
     def health_check():
         return {"status": "ok"}
 
-    @application.get("/ready")
+    @application.get("/ready", dependencies=[Depends(enforce_public_ip_rate_limit)])
     def readiness_check():
         if check_db_connection():
             return {"status": "ready", "database": "connected"}

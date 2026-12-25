@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import UserMenu from "@/components/UserMenu";
+import BackendWakeBanner, { useBackendWakeMonitor } from "@/components/BackendWakeBanner";
 import CitationDrawer from "@/components/notebooks/CitationDrawer";
 import ChatPane from "@/components/notebooks/ChatPane";
 import SourcesPane from "@/components/notebooks/SourcesPane";
@@ -29,6 +30,7 @@ import {
   getNotebook,
   ingestDocumentSource,
   ingestRepoSource,
+  isBackendWakingError,
   listMessages,
   listNotes,
   listSources,
@@ -43,6 +45,7 @@ export default function NotebookWorkspace({ notebookId }) {
   const [notebook, setNotebook] = useState(null);
   const [notebookLoading, setNotebookLoading] = useState(true);
   const [notebookError, setNotebookError] = useState("");
+  const [wakeFailure, setWakeFailure] = useState(false);
 
   // Inline title & description editor
   const [editingTitle, setEditingTitle] = useState(false);
@@ -99,7 +102,9 @@ export default function NotebookWorkspace({ notebookId }) {
       setTitleDraft(data?.title || "");
       setDescDraft(data?.description || "");
       setNotebookError("");
+      setWakeFailure(false);
     } catch (err) {
+      setWakeFailure(isBackendWakingError(err));
       setNotebookError(
         err instanceof ApiError ? err.message : "Could not load this notebook."
       );
@@ -123,6 +128,7 @@ export default function NotebookWorkspace({ notebookId }) {
       setSources(Array.isArray(data) ? data : []);
       setSourcesError("");
     } catch (err) {
+      if (isBackendWakingError(err)) setWakeFailure(true);
       setSourcesError(
         err instanceof ApiError ? err.message : "Failed to load sources."
       );
@@ -130,6 +136,19 @@ export default function NotebookWorkspace({ notebookId }) {
       setSourcesLoading(false);
     }
   }, [notebookId]);
+
+  const wakeMonitor = useBackendWakeMonitor({
+    activeFailure: wakeFailure,
+    isLoading: notebookLoading,
+    onWake: () => {
+      setNotebookLoading(true);
+      loadNotebook();
+      loadSources();
+      loadMessages();
+      loadNotes();
+      loadAccountMeta();
+    },
+  });
 
   const loadMessages = useCallback(async () => {
     try {
@@ -524,7 +543,15 @@ export default function NotebookWorkspace({ notebookId }) {
             <UserMenu variant="header" />
           </div>
         </header>
-        <main className="flex-1 flex items-center justify-center p-6">
+        <main className="flex-1 flex flex-col items-center justify-center p-6">
+          <div className="w-full max-w-[480px]">
+            <BackendWakeBanner
+              visible={wakeMonitor.visible}
+              checking={wakeMonitor.checking}
+              timedOut={wakeMonitor.timedOut}
+              onRetry={wakeMonitor.retryNow}
+            />
+          </div>
           <div className="w-full max-w-[480px] rounded-2xl border border-error/30 bg-error-container/15 p-8 text-center">
             <AlertCircle size={28} className="text-error mx-auto mb-3" aria-hidden="true" />
             <h1 className="text-xl font-semibold text-white mb-2">

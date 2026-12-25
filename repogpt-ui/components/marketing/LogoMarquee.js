@@ -7,7 +7,7 @@ export default function LogoMarquee() {
     <section className="relative py-10 sm:py-14 border-y border-white/[0.06] bg-[#07070D]/40 overflow-hidden">
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6 mb-6 text-center">
         <p className="text-xs uppercase tracking-widest font-mono text-[#cbc3d7]/60">
-          Trusted by developers & researchers from leading teams
+          Powered by open-source parsing, vector retrieval &amp; AI tools
         </p>
       </div>
 

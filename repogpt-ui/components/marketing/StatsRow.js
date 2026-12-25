@@ -4,18 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import Reveal from "./Reveal";
 import { STATS } from "@/lib/marketingContent";
 
-function StatItem({ stat, index }) {
+function StatItem({ stat }) {
   const [count, setCount] = useState(0);
   const [hasAnimated, setHasAnimated] = useState(false);
+  const [completed, setCompleted] = useState(false);
   const itemRef = useRef(null);
 
   useEffect(() => {
-    // If user prefers reduced motion, skip count animation
     if (
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      const raf = requestAnimationFrame(() => setHasAnimated(true));
+      const raf = requestAnimationFrame(() => {
+        setHasAnimated(true);
+        setCompleted(true);
+      });
       return () => cancelAnimationFrame(raf);
     }
 
@@ -24,21 +27,20 @@ function StatItem({ stat, index }) {
         if (entry.isIntersecting && !hasAnimated) {
           setHasAnimated(true);
 
-          const duration = 1600;
+          const duration = 1200;
           const startTimestamp = performance.now();
           const target = stat.target;
 
           const step = (timestamp) => {
             const elapsed = timestamp - startTimestamp;
             const progress = Math.min(elapsed / duration, 1);
-            // Ease out cubic
             const easeOut = 1 - Math.pow(1 - progress, 3);
-            const current = target * easeOut;
-
-            setCount(current);
+            setCount(target * easeOut);
 
             if (progress < 1) {
               requestAnimationFrame(step);
+            } else {
+              setCompleted(true);
             }
           };
 
@@ -57,18 +59,7 @@ function StatItem({ stat, index }) {
     };
   }, [hasAnimated, stat.target]);
 
-  // Format count for display
-  const formatDisplay = () => {
-    if (!hasAnimated) return stat.display;
-
-    if (stat.target >= 1000000) {
-      return (count / 1000000).toFixed(1) + "M+";
-    } else if (stat.target >= 1000) {
-      return (count / 1000).toFixed(1) + "k+";
-    } else {
-      return count.toFixed(1) + "%";
-    }
-  };
+  const displayValue = !hasAnimated || completed ? stat.display : `${count.toFixed(1)}${stat.suffix || "%"}`;
 
   return (
     <div
@@ -77,13 +68,13 @@ function StatItem({ stat, index }) {
     >
       <div>
         <div className="flex items-center justify-between mb-3">
-          <span className="text-xs uppercase font-mono tracking-wider text-[#cbc3d7]/60">
+          <span className="text-xs uppercase font-mono tracking-wider text-[#cbc3d7]/70">
             {stat.label}
           </span>
-          <div className="w-2 h-2 rounded-full bg-primary/40" />
+          <div className="w-2 h-2 rounded-full bg-primary/50" />
         </div>
         <div className="text-4xl sm:text-5xl font-bold tracking-tight text-white mb-2">
-          {formatDisplay()}
+          {displayValue}
         </div>
       </div>
       <p className="text-xs sm:text-sm text-[#cbc3d7]/80 leading-relaxed font-normal">
@@ -97,6 +88,11 @@ export default function StatsRow() {
   return (
     <section className="relative py-12 sm:py-16">
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6">
+        <div className="text-center mb-6">
+          <p className="text-xs font-mono uppercase tracking-widest text-[#958ea0]">
+            Measured on our eval set (35 answerable + 8 unanswerable queries)
+          </p>
+        </div>
         <Reveal>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
             {STATS.map((stat, idx) => (
@@ -108,4 +104,3 @@ export default function StatsRow() {
     </section>
   );
 }
-

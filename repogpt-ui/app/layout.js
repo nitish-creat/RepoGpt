@@ -1,8 +1,31 @@
 import "./globals.css";
 
+const siteUrl = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://repogpt.vercel.app"
+).replace(/\/$/, "");
+
 export const metadata = {
-  title: "RepoGPT — Talk to your codebase",
-  description: "AI-powered code repository assistant using RAG.",
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: "RepoGPT — Talk to your codebase & docs",
+    template: "%s | RepoGPT",
+  },
+  description:
+    "Notebook workspace for GitHub repositories and technical documents. Source-grounded Q&A with verified file, line, and page citations, mind maps, and architecture diagrams.",
+  openGraph: {
+    type: "website",
+    siteName: "RepoGPT",
+    title: "RepoGPT — Talk to your codebase & docs",
+    description:
+      "Source-grounded Q&A for GitHub repos and PDF/DOCX/TXT/MD docs with server-verified citations, mind maps, and architecture diagrams.",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "RepoGPT — Talk to your codebase & docs",
+    description:
+      "Source-grounded Q&A for GitHub repos and PDF/DOCX/TXT/MD docs with server-verified citations.",
+  },
 };
 
 export default function RootLayout({ children }) {

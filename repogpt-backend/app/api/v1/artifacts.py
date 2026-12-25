@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.schemas import ArtifactGenerateRequest, ArtifactResponse
 from app.auth import CurrentUser, get_current_user
+from app.core.rate_limit import enforce_user_ai_rate_limit
 from app.db.repositories import get_notebook
 from app.db.session import get_db, get_session_factory
 from app.services.artifacts import (
@@ -58,6 +59,7 @@ def get_notebook_artifact(
     "/notebooks/{notebook_id}/artifacts/{kind}",
     response_model=ArtifactResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(enforce_user_ai_rate_limit)],
 )
 def generate_notebook_artifact(
     notebook_id: uuid.UUID,

@@ -1,10 +1,21 @@
 import uuid
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Notebook
+from app.db.models import (
+    Artifact,
+    Chat,
+    ChunkRecord,
+    Job,
+    Message,
+    Notebook,
+    Note,
+    Source,
+    SourceFile,
+    Usage,
+)
 
 
 def list_notebooks(db: Session, user_id: uuid.UUID) -> list[Notebook]:
@@ -70,3 +81,29 @@ def delete_notebook(db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID) -> 
     db.delete(nb)
     db.commit()
     return True
+
+
+def delete_all_user_data(db: Session, user_id: uuid.UUID) -> dict[str, int]:
+    """
+    Deletes all workspace rows owned by `user_id` across every domain table
+    without removing the Supabase Auth user record. Returns per-table counts.
+    """
+    # Child tables are deleted before parents to satisfy foreign keys across SQLite and Postgres.
+    targets = [
+        ("usage", Usage),
+        ("jobs", Job),
+        ("artifacts", Artifact),
+        ("notes", Note),
+        ("messages", Message),
+        ("chats", Chat),
+        ("chunks", ChunkRecord),
+        ("files", SourceFile),
+        ("sources", Source),
+        ("notebooks", Notebook),
+    ]
+    deleted: dict[str, int] = {}
+    for label, model in targets:
+        res = db.execute(delete(model).where(model.user_id == user_id))
+        deleted[label] = int(res.rowcount or 0)
+    db.commit()
+    return deleted

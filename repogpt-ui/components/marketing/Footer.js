@@ -7,8 +7,6 @@ export default function Footer() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const isDev = process.env.NODE_ENV !== "production";
-
   return (
     <footer className="relative border-t border-white/[0.08] bg-[#07070D] pt-16 pb-12 overflow-hidden">
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6">
@@ -25,6 +23,7 @@ export default function Footer() {
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  aria-hidden="true"
                 >
                   <path d="M16.5 9.4 7.55 4.24a1.78 1.78 0 0 0-2.5 1.55v12.42a1.78 1.78 0 0 0 2.5 1.55L16.5 14.6a1.78 1.78 0 0 0 0-3.2z" />
                 </svg>
@@ -33,23 +32,23 @@ export default function Footer() {
                 RepoGPT
               </span>
               <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 font-bold">
-                BETA
+                OPEN CORE
               </span>
             </Link>
 
             <p className="text-sm text-[#cbc3d7]/70 leading-relaxed max-w-[360px]">
-              Deterministic AI co-pilot for large codebases. Grounded in AST syntax, interactive symbol graphs, and document intelligence.
+              Notebook workspace for public GitHub repositories and technical documents, grounded in verified file, line, and page citations.
             </p>
 
             <div className="flex items-center gap-3 pt-2">
               <a
-                href="https://github.com/nitish-creat/RepoGPT"
+                href="https://github.com/nitish-creat/RepoGpt"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-9 h-9 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-[#cbc3d7] hover:text-white hover:border-white/20 transition-colors"
                 aria-label="GitHub"
               >
-                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     fillRule="evenodd"
                     clipRule="evenodd"
@@ -89,7 +88,7 @@ export default function Footer() {
             </ul>
           </div>
 
-          {/* Links Column 2: Resources (2 cols) */}
+          {/* Links Column 2: Project (2 cols) */}
           <div className="md:col-span-2 space-y-3">
             <h4 className="text-xs font-mono uppercase tracking-wider text-white font-semibold">
               Resources
@@ -97,7 +96,7 @@ export default function Footer() {
             <ul className="space-y-2 text-sm text-[#cbc3d7]/70">
               <li>
                 <a
-                  href="https://github.com/nitish-creat/RepoGPT"
+                  href="https://github.com/nitish-creat/RepoGpt"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-white transition-colors"
@@ -106,34 +105,36 @@ export default function Footer() {
                 </a>
               </li>
               <li>
-                <span className="text-[#cbc3d7]/40 cursor-not-allowed">AST Specs</span>
-              </li>
-              <li>
-                <span className="text-[#cbc3d7]/40 cursor-not-allowed">API Docs</span>
-              </li>
-              <li>
-                <span className="text-emerald-400/80 text-xs flex items-center gap-1.5 pt-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  Systems Operational
-                </span>
+                <a
+                  href="https://github.com/nitish-creat/RepoGpt/issues"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white transition-colors"
+                >
+                  Report Issue
+                </a>
               </li>
             </ul>
           </div>
 
-          {/* Links Column 3: Trust & Legal (3 cols) */}
+          {/* Links Column 3: Legal & Safety (3 cols) */}
           <div className="md:col-span-3 space-y-3">
             <h4 className="text-xs font-mono uppercase tracking-wider text-white font-semibold">
-              Security & Legal
+              Legal &amp; Data Rights
             </h4>
             <ul className="space-y-2 text-sm text-[#cbc3d7]/70">
               <li>
-                <span className="text-[#cbc3d7]/80">Zero-Retention Policy</span>
+                <Link href="/privacy" className="hover:text-white transition-colors">
+                  Privacy Policy
+                </Link>
               </li>
               <li>
-                <span className="text-[#cbc3d7]/80">SOC-2 Type II Controls</span>
+                <Link href="/terms" className="hover:text-white transition-colors">
+                  Terms of Service
+                </Link>
               </li>
-              <li>
-                <span className="text-[#cbc3d7]/80">MIT / Apache 2.0 Open Core</span>
+              <li className="text-xs text-[#958ea0] pt-1 leading-relaxed">
+                Public repos &amp; non-confidential docs only (free-tier AI inference uses external APIs).
               </li>
             </ul>
           </div>
@@ -141,14 +142,7 @@ export default function Footer() {
 
         {/* Bottom copyright row */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-[#cbc3d7]/60">
-          <div className="flex items-center gap-3">
-            <span>© 2026 RepoGPT Inc. All rights reserved.</span>
-            {isDev && (
-              <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px]">
-                SAMPLE DATA (DEV)
-              </span>
-            )}
-          </div>
+          <span>RepoGPT · Open-source codebase &amp; document workspace</span>
 
           <button
             type="button"
@@ -162,6 +156,7 @@ export default function Footer() {
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
+              aria-hidden="true"
             >
               <polyline points="18 15 12 9 6 15" />
             </svg>
@@ -171,4 +166,3 @@ export default function Footer() {
     </footer>
   );
 }
-

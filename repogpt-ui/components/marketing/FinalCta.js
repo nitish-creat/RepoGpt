@@ -49,16 +49,16 @@ export default function FinalCta() {
                 </GlassButton>
               </div>
 
-              {/* Trust Badges */}
+              {/* Highlights */}
               <div className="mt-10 pt-8 border-t border-white/[0.08] flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-xs font-mono text-[#cbc3d7]/60">
                 <span className="flex items-center gap-1.5">
-                  <span className="text-emerald-400">✓</span> No credit card required
+                  <span className="text-emerald-400">✓</span> GitHub OAuth sign-in
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="text-emerald-400">✓</span> Public repo sync in 30s
+                  <span className="text-emerald-400">✓</span> Server-verified citations
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="text-emerald-400">✓</span> Zero telemetry retention
+                  <span className="text-emerald-400">✓</span> Gemini · Groq · Ollama
                 </span>
               </div>
             </div>

@@ -5,6 +5,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
 from app.db.models import Base
+from app.db.session import get_postgres_connect_args
 
 config = context.config
 
@@ -35,12 +36,14 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    url = _get_url()
     cfg_section = config.get_section(config.config_ini_section, {})
-    cfg_section["sqlalchemy.url"] = _get_url()
+    cfg_section["sqlalchemy.url"] = url
     connectable = engine_from_config(
         cfg_section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=get_postgres_connect_args(url),
     )
 
     with connectable.connect() as connection:

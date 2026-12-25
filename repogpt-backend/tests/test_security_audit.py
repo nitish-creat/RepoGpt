@@ -70,6 +70,7 @@ def test_all_v1_routes_reject_missing_and_invalid_jwt(client):
     fake_id = str(uuid.uuid4())
     endpoints = [
         ("GET", "/api/v1/me"),
+        ("DELETE", "/api/v1/me/data"),
         ("GET", "/api/v1/notebooks"),
         ("POST", "/api/v1/notebooks"),
         ("GET", f"/api/v1/notebooks/{fake_id}"),

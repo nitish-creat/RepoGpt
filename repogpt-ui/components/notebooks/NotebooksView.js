@@ -19,10 +19,13 @@ import {
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import UserMenu from "@/components/UserMenu";
+import BackendWakeBanner, { useBackendWakeMonitor } from "@/components/BackendWakeBanner";
 import {
   ApiError,
   createNotebook,
+  deleteMyData,
   deleteNotebook,
+  isBackendWakingError,
   listNotebooks,
   updateNotebook,
 } from "@/lib/api";
@@ -200,6 +203,11 @@ export default function NotebooksView({
   const [menuPos, setMenuPos] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [wakeFailure, setWakeFailure] = useState(false);
+  const [wipeOpen, setWipeOpen] = useState(false);
+  const [wipingData, setWipingData] = useState(false);
+  const [wipeStatus, setWipeStatus] = useState("");
+  const [wipeError, setWipeError] = useState("");
   const dropdownRef = useRef(null);
   const confirmTimerRef = useRef(null);
 
@@ -208,7 +216,9 @@ export default function NotebooksView({
       const data = await listNotebooks();
       setNotebooks(Array.isArray(data) ? data : []);
       setError("");
+      setWakeFailure(false);
     } catch (err) {
+      setWakeFailure(isBackendWakingError(err));
       setError(
         err instanceof ApiError
           ? err.message
@@ -218,6 +228,15 @@ export default function NotebooksView({
       setLoading(false);
     }
   }, []);
+
+  const wakeMonitor = useBackendWakeMonitor({
+    activeFailure: wakeFailure,
+    isLoading: !hasInitialData && loading,
+    onWake: () => {
+      setLoading(true);
+      loadNotebooks();
+    },
+  });
 
   useEffect(() => {
     if (hasInitialData) return undefined;
@@ -341,6 +360,33 @@ export default function NotebooksView({
     }
   }
 
+  async function handleDeleteAllData() {
+    if (wipingData) return;
+    setWipingData(true);
+    setWipeError("");
+    setWipeStatus("");
+    try {
+      const res = await deleteMyData();
+      const d = res?.deleted || {};
+      setNotebooks([]);
+      setSidebarRefreshKey((k) => k + 1);
+      setWipeOpen(false);
+      setWipeStatus(
+        `Deleted ${Number(d.notebooks || 0)} notebooks, ${Number(
+          d.sources || 0
+        )} sources, and ${Number(d.messages || 0)} chat messages.`
+      );
+    } catch (err) {
+      setWipeError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not delete workspace data right now."
+      );
+    } finally {
+      setWipingData(false);
+    }
+  }
+
   const activeMenuNotebook =
     notebooks.find((nb) => nb.id === menuOpenId) || null;
   const atNotebookLimit = notebooks.length >= MAX_NOTEBOOKS;
@@ -399,6 +445,12 @@ export default function NotebooksView({
 
       {/* Main Content */}
       <main className="relative z-10 flex-1 w-full max-w-[1240px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+        <BackendWakeBanner
+          visible={wakeMonitor.visible}
+          checking={wakeMonitor.checking}
+          timedOut={wakeMonitor.timedOut}
+          onRetry={wakeMonitor.retryNow}
+        />
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
@@ -634,16 +686,93 @@ export default function NotebooksView({
           document.body
         )}
 
+      {/* Account & Data Rights Settings */}
+      <section
+        aria-label="Account and data management"
+        className="relative z-10 w-full max-w-[1240px] mx-auto px-4 sm:px-6 pb-8"
+      >
+        <div className="rounded-2xl border border-white/10 bg-[#111422]/70 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-white">
+              Account &amp; Data Rights
+            </h2>
+            <p className="text-xs text-[#958ea0] leading-relaxed max-w-[640px]">
+              Index public repositories and non-confidential documents only. You can permanently delete all of your stored notebooks, sources, chunks, chats, notes, and artifacts at any time without removing your GitHub login.
+            </p>
+            {wipeStatus && (
+              <p className="text-xs text-emerald-300 font-mono pt-1">
+                {wipeStatus}
+              </p>
+            )}
+            {wipeError && (
+              <p role="alert" className="text-xs text-error pt-1">
+                {wipeError}
+              </p>
+            )}
+          </div>
+
+          {!wipeOpen ? (
+            <button
+              type="button"
+              onClick={() => {
+                setWipeOpen(true);
+                setWipeError("");
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-error/35 bg-error/10 hover:bg-error/20 text-xs font-medium text-error transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-error"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete my data</span>
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={wipingData}
+                onClick={handleDeleteAllData}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-error text-white text-xs font-semibold hover:brightness-110 transition-all disabled:opacity-50 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-error"
+              >
+                {wipingData && (
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                )}
+                <span>Confirm delete all data</span>
+              </button>
+              <button
+                type="button"
+                disabled={wipingData}
+                onClick={() => setWipeOpen(false)}
+                className="px-3 py-2 rounded-xl border border-white/15 text-xs text-[#cbc3d7] hover:text-white transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Clean Footer */}
       <footer className="relative z-10 border-t border-white/[0.08] py-5">
-        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-3 text-sm text-[#958ea0]">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-sm text-[#958ea0]">
           <span>RepoGPT Workspace</span>
-          <Link
-            href="/"
-            className="text-sm text-[#958ea0] hover:text-[#dfe2f3] transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            Overview
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              href="/privacy"
+              className="text-sm text-[#958ea0] hover:text-[#dfe2f3] transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Privacy
+            </Link>
+            <Link
+              href="/terms"
+              className="text-sm text-[#958ea0] hover:text-[#dfe2f3] transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Terms
+            </Link>
+            <Link
+              href="/"
+              className="text-sm text-[#958ea0] hover:text-[#dfe2f3] transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Overview
+            </Link>
+          </div>
         </div>
       </footer>
 

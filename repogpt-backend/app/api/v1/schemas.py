@@ -26,6 +26,10 @@ class UserMeResponse(BaseModel):
     limits: Optional[UserLimits] = None
 
 
+class DeleteUserDataResponse(BaseModel):
+    deleted: dict[str, int]
+
+
 class NotebookCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     description: Optional[str] = Field(default=None, max_length=500)
