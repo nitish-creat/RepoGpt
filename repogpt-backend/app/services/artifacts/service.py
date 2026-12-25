@@ -39,6 +39,7 @@ from app.db.repositories.notes import create_note, list_notes
 from app.db.repositories.sources import list_active_sources
 from app.db.repositories.usage import get_daily_artifacts, increment_daily_usage
 from app.services import llm
+from app.services.architecture import generate_architecture_content
 from app.services.llm import LLMConfigError, LLMRateLimitError, LLMUnavailableError
 from app.services.mindmap import MindMapGenerationError, generate_mindmap_content
 from app.services.query_pipeline import _assemble_context
@@ -46,7 +47,7 @@ from app.services.retrieval import _overview_search
 
 logger = logging.getLogger(__name__)
 
-VALID_ARTIFACT_KINDS = ("overview", "questions", "briefing", "mindmap")
+VALID_ARTIFACT_KINDS = ("overview", "questions", "briefing", "mindmap", "architecture")
 MAX_QUESTION_LEN = 140
 TARGET_QUESTIONS_COUNT = 5
 
@@ -103,13 +104,21 @@ class ArtifactNoteNotFoundError(Exception):
     """Raised when explicitly requested note_ids do not belong to user/notebook."""
 
 
+class ArtifactSourceNotFoundError(Exception):
+    """Raised when a requested source_id does not belong to user/notebook."""
+
+
+class ArtifactInvalidSourceError(Exception):
+    """Raised when a source type is incompatible with the requested artifact kind."""
+
+
 # ---------------------------------------------------------------------------
 # Process-local executor, in-flight dedupe, and per-notebook debounce timers
 # ---------------------------------------------------------------------------
 
 _lock = threading.Lock()
 _executor: Optional[ThreadPoolExecutor] = None
-_in_flight: dict[tuple[uuid.UUID, str], Future] = {}
+_in_flight: dict[tuple[uuid.UUID, str, Optional[uuid.UUID]], Future] = {}
 _debounce_timers: dict[uuid.UUID, threading.Timer] = {}
 _debouncing_active: set[uuid.UUID] = set()
 _pending_auto_rerun: set[uuid.UUID] = set()
@@ -155,7 +164,7 @@ def wait_for_notebook_artifacts(notebook_id: uuid.UUID, timeout: float = 10.0) -
                 or notebook_id in _debouncing_active
                 or notebook_id in _pending_auto_rerun
             )
-            futs = [f for (nb, _), f in _in_flight.items() if nb == notebook_id]
+            futs = [f for (nb, _, _), f in _in_flight.items() if nb == notebook_id]
             futs.extend(_auto_futures.get(notebook_id, []))
         if not timer_pending and all(f.done() for f in futs):
             return
@@ -307,15 +316,75 @@ def _sqlite_guard(db: Session):
     return _db_write_lock(db)
 
 
+def _resolve_repo_source_for_arch(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    notebook_id: uuid.UUID,
+    active_sources: list[Source],
+    source_id: Optional[uuid.UUID],
+    require_ready: bool,
+) -> Optional[Source]:
+    if source_id is not None:
+        src = db.scalar(
+            select(Source).where(
+                Source.id == source_id,
+                Source.notebook_id == notebook_id,
+                Source.user_id == user_id,
+            )
+        )
+        if src is None:
+            raise ArtifactSourceNotFoundError("Repository source not found in this notebook")
+        if src.type != "repo":
+            raise ArtifactInvalidSourceError(
+                "Architecture diagrams are only supported for GitHub repository sources."
+            )
+        if require_ready and (not src.enabled or src.status != "ready"):
+            raise ArtifactPreconditionError("Enable and finish indexing this repository first")
+        return src
+
+    ready_repos = [s for s in active_sources if s.type == "repo"]
+    if ready_repos:
+        return ready_repos[0]
+    if require_ready:
+        raise ArtifactPreconditionError("Add and enable a GitHub repository source first")
+    return None
+
+
 def get_artifact_view(
     db: Session,
     user_id: uuid.UUID,
     notebook_id: uuid.UUID,
     kind: str,
+    source_id: Optional[uuid.UUID] = None,
 ) -> dict[str, Any]:
     active_sources = list_active_sources(db, user_id, notebook_id) or []
-    current_hash = compute_sources_hash(active_sources)
-    row = get_artifact(db, user_id, notebook_id, kind)
+    target_source_id: Optional[uuid.UUID] = None
+    if kind == "architecture":
+        target_src = _resolve_repo_source_for_arch(
+            db,
+            user_id=user_id,
+            notebook_id=notebook_id,
+            active_sources=active_sources,
+            source_id=source_id,
+            require_ready=False,
+        )
+        if target_src is None:
+            return {
+                "kind": kind,
+                "status": "none",
+                "content": None,
+                "stale": False,
+                "generated_at": None,
+                "error": None,
+            }
+        target_source_id = target_src.id
+        target_active = [s for s in active_sources if s.id == target_source_id]
+        current_hash = compute_sources_hash(target_active)
+    else:
+        current_hash = compute_sources_hash(active_sources)
+
+    row = get_artifact(db, user_id, notebook_id, kind, source_id=target_source_id)
     if row is None:
         return {
             "kind": kind,
@@ -331,7 +400,7 @@ def get_artifact_view(
     saved_hash = raw_content.get("sources_hash")
     stale = False
     if row.status == "ready":
-        if kind in ("overview", "questions", "mindmap"):
+        if kind in ("overview", "questions", "mindmap", "architecture"):
             stale = saved_hash != current_hash
         elif kind == "briefing":
             notes = list_notes(db, user_id, notebook_id) or []
@@ -524,6 +593,7 @@ def run_artifact_generation(
     notebook_id: uuid.UUID,
     kind: str,
     sources_hash: str,
+    source_id: Optional[uuid.UUID] = None,
     note_ids: Optional[list[uuid.UUID]] = None,
     save_as_note: bool = False,
     session_factory: Callable[[], Session],
@@ -533,10 +603,18 @@ def run_artifact_generation(
     try:
         with _sqlite_guard(db):
             active_sources = list_active_sources(db, user_id, notebook_id) or []
-            if kind in ("overview", "questions") and not active_sources:
-                mark_artifact_failed(db, artifact_id, "Add and enable a source first.")
-                return
-            current_hash = compute_sources_hash(active_sources) or sources_hash
+            target_repo: Optional[Source] = None
+            if kind == "architecture":
+                target_repo = next((s for s in active_sources if s.id == source_id and s.type == "repo"), None)
+                if target_repo is None:
+                    mark_artifact_failed(db, artifact_id, "Enable and finish indexing this repository first.")
+                    return
+                current_hash = compute_sources_hash([target_repo]) or sources_hash
+            else:
+                if kind in ("overview", "questions", "mindmap") and not active_sources:
+                    mark_artifact_failed(db, artifact_id, "Add and enable a source first.")
+                    return
+                current_hash = compute_sources_hash(active_sources) or sources_hash
             increment_daily_usage(db, user_id, queries_delta=0, artifacts_delta=1)
 
         if kind == "overview":
@@ -578,6 +656,17 @@ def run_artifact_generation(
                 timeout_s=timeout_s,
                 llm_fn=llm.generate,
             )
+        elif kind == "architecture":
+            assert target_repo is not None
+            content = generate_architecture_content(
+                db,
+                user_id=user_id,
+                notebook_id=notebook_id,
+                source=target_repo,
+                sources_hash=current_hash,
+                timeout_s=timeout_s,
+                llm_fn=llm.generate,
+            )
         else:
             raise ValueError(f"Unknown artifact kind: {kind}")
 
@@ -596,10 +685,10 @@ def run_artifact_generation(
     finally:
         reschedule = False
         with _lock:
-            _in_flight.pop((notebook_id, kind), None)
+            _in_flight.pop((notebook_id, kind, source_id), None)
             still_running = any(
                 nb == notebook_id and not f.done()
-                for (nb, _), f in _in_flight.items()
+                for (nb, _, _), f in _in_flight.items()
             )
             if not still_running and notebook_id in _pending_auto_rerun:
                 _pending_auto_rerun.discard(notebook_id)
@@ -619,6 +708,7 @@ def enqueue_artifact_generation(
     user_id: uuid.UUID,
     notebook_id: uuid.UUID,
     kind: str,
+    source_id: Optional[uuid.UUID] = None,
     note_ids: Optional[list[uuid.UUID]] = None,
     save_as_note: bool = False,
     session_factory: Callable[[], Session],
@@ -626,20 +716,35 @@ def enqueue_artifact_generation(
 ) -> tuple[Artifact, Optional[Future]]:
     """
     Validates preconditions & daily quota, upserts the pending artifact row,
-    dedupes in-flight runs per `(notebook_id, kind)`, and submits generation
-    to the background artifact pool.
+    dedupes in-flight runs per `(notebook_id, kind, source_id)`, and submits
+    generation to the background artifact pool.
     """
-    key = (notebook_id, kind)
+    active_sources = list_active_sources(db, user_id, notebook_id) or []
+    target_source_id: Optional[uuid.UUID] = None
+    if kind == "architecture":
+        target_repo = _resolve_repo_source_for_arch(
+            db,
+            user_id=user_id,
+            notebook_id=notebook_id,
+            active_sources=active_sources,
+            source_id=source_id,
+            require_ready=True,
+        )
+        assert target_repo is not None
+        target_source_id = target_repo.id
+        sources_hash = compute_sources_hash([target_repo])
+    else:
+        if kind in ("overview", "questions", "mindmap") and not active_sources:
+            raise ArtifactPreconditionError("Add and enable a source first")
+        sources_hash = compute_sources_hash(active_sources)
+
+    key = (notebook_id, kind, target_source_id)
     with _lock:
         existing_fut = _in_flight.get(key)
         if skip_if_in_flight and existing_fut is not None and not existing_fut.done():
-            existing_row = get_artifact(db, user_id, notebook_id, kind)
+            existing_row = get_artifact(db, user_id, notebook_id, kind, source_id=target_source_id)
             if existing_row is not None:
                 return existing_row, existing_fut
-
-    active_sources = list_active_sources(db, user_id, notebook_id) or []
-    if kind in ("overview", "questions", "mindmap") and not active_sources:
-        raise ArtifactPreconditionError("Add and enable a source first")
 
     if kind == "briefing":
         all_notes = list_notes(db, user_id, notebook_id) or []
@@ -659,7 +764,6 @@ def enqueue_artifact_generation(
             f"Daily artifact generation limit reached ({settings.daily_artifact_limit}/day). Try again tomorrow."
         )
 
-    sources_hash = compute_sources_hash(active_sources)
     with _sqlite_guard(db):
         row = upsert_pending_artifact(
             db,
@@ -667,6 +771,7 @@ def enqueue_artifact_generation(
             notebook_id,
             kind,
             sources_hash=sources_hash,
+            source_id=target_source_id,
         )
 
     fut = _get_executor().submit(
@@ -676,6 +781,7 @@ def enqueue_artifact_generation(
         notebook_id=notebook_id,
         kind=kind,
         sources_hash=sources_hash,
+        source_id=target_source_id,
         note_ids=note_ids,
         save_as_note=save_as_note,
         session_factory=session_factory,
@@ -711,7 +817,7 @@ def _run_debounced_auto_artifacts(
             ):
                 continue
             with _lock:
-                in_flight_fut = _in_flight.get((notebook_id, kind))
+                in_flight_fut = _in_flight.get((notebook_id, kind, None))
                 if (
                     in_flight_fut is not None
                     and not in_flight_fut.done()

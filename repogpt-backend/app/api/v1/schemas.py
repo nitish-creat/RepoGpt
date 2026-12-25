@@ -242,6 +242,7 @@ class ChatQueryResponse(BaseModel):
 class ArtifactGenerateRequest(BaseModel):
     note_ids: Optional[list[uuid.UUID]] = None
     save_as_note: bool = False
+    source_id: Optional[uuid.UUID] = None
 
 
 class ArtifactResponse(BaseModel):

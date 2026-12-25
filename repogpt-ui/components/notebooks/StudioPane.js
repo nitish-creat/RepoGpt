@@ -30,14 +30,17 @@ const MindMapCanvas = dynamic(() => import("@/components/notebooks/MindMap"), {
   ),
 });
 
-const COMING_SOON_CARDS = [
+const ArchitectureCanvas = dynamic(
+  () => import("@/components/notebooks/ArchitectureGraph"),
   {
-    id: "architecture",
-    title: "Architecture",
-    description: "Call flow and module boundary diagram.",
-    icon: Workflow,
-  },
-];
+    ssr: false,
+    loading: () => (
+      <div className="h-full w-full rounded-xl bg-[#0a0e1a] border border-white/10 flex items-center justify-center text-sm text-[#958ea0]">
+        Loading architecture diagram…
+      </div>
+    ),
+  }
+);
 
 function formatRelativeAge(isoString, nowMs = Date.now()) {
   if (!isoString) return "";
@@ -59,6 +62,12 @@ export default function StudioPane({
   questionsArtifact,
   briefingArtifact,
   mindMapArtifact = { status: "none", content: null, stale: false },
+  architectureArtifact = { status: "none", content: null, stale: false },
+  selectedArchSourceId = null,
+  onSelectArchSourceId,
+  onGenerateArchitecture,
+  onOpenFile,
+  onAskAboutModule,
   onRegenerateOverview,
   onRefreshQuestions,
   onQuestionClick,
@@ -84,15 +93,19 @@ export default function StudioPane({
   const [briefingSaveError, setBriefingSaveError] = useState("");
   const [briefingSaved, setBriefingSaved] = useState(false);
   const [mindMapOpen, setMindMapOpen] = useState(false);
+  const [archOpen, setArchOpen] = useState(false);
 
   useEffect(() => {
-    if (!mindMapOpen) return undefined;
+    if (!mindMapOpen && !archOpen) return undefined;
     const onKeyDown = (e) => {
-      if (e.key === "Escape") setMindMapOpen(false);
+      if (e.key === "Escape") {
+        setMindMapOpen(false);
+        setArchOpen(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mindMapOpen]);
+  }, [mindMapOpen, archOpen]);
 
   const effectiveSelectedIds =
     selectedNoteIds === null
@@ -144,6 +157,19 @@ export default function StudioPane({
   const mmNodes = Array.isArray(mindMapArtifact?.content?.nodes)
     ? mindMapArtifact.content.nodes
     : [];
+  const repoSources = sources.filter((s) => s.type === "repo");
+  const readyRepoSources = repoSources.filter((s) => s.status === "ready" && s.enabled);
+  const activeArchRepoId =
+    selectedArchSourceId && repoSources.some((s) => s.id === selectedArchSourceId)
+      ? selectedArchSourceId
+      : readyRepoSources[0]?.id || repoSources[0]?.id || null;
+  const activeArchRepo = repoSources.find((s) => s.id === activeArchRepoId) || null;
+  const canGenerateArch = Boolean(
+    activeArchRepo && activeArchRepo.enabled && activeArchRepo.status === "ready"
+  );
+  const archStatus = architectureArtifact?.status || "none";
+  const archData = architectureArtifact?.content || null;
+  const archGroupCount = Array.isArray(archData?.groups) ? archData.groups.length : 0;
 
   const liveAnnouncement =
     ovStatus === "pending"
@@ -152,6 +178,8 @@ export default function StudioPane({
       ? "Generating suggested questions…"
       : mmStatus === "pending"
       ? "Generating mind map…"
+      : archStatus === "pending"
+      ? "Analyzing repository architecture…"
       : bStatus === "pending"
       ? "Generating briefing…"
       : "";
@@ -444,30 +472,142 @@ export default function StudioPane({
           )}
         </div>
 
-        {/* Remaining coming soon card (Architecture) */}
-        <div className="grid grid-cols-1 gap-2.5">
-          {COMING_SOON_CARDS.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.id}
-                className="rounded-xl border border-white/10 bg-white/[0.02] p-3 flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <Icon size={15} className="text-[#958ea0]" aria-hidden="true" />
-                  <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-[#cbc3d7]">
-                    Coming soon
-                  </span>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-[#dfe2f3]">{card.title}</p>
-                  <p className="text-xs text-[#958ea0] mt-0.5 line-clamp-2">
-                    {card.description}
-                  </p>
-                </div>
+        {/* Architecture Diagram Card */}
+        <div className="rounded-xl border border-white/10 bg-[#15192b]/85 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Workflow size={16} className="text-secondary shrink-0" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-white truncate">Architecture</h3>
+            </div>
+            {activeArchRepo && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {archStatus === "ready" && archGroupCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setArchOpen(true)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm text-secondary hover:bg-secondary/15 border border-secondary/30 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  >
+                    <Maximize2 size={13} aria-hidden="true" />
+                    <span>Open</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={archStatus === "pending" || !canGenerateArch}
+                  onClick={() => onGenerateArchitecture?.(activeArchRepo.id)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <RefreshCw
+                    size={13}
+                    className={archStatus === "pending" ? "animate-spin" : ""}
+                    aria-hidden="true"
+                  />
+                  <span>{archStatus === "none" ? "Generate" : "Regenerate"}</span>
+                </button>
               </div>
-            );
-          })}
+            )}
+          </div>
+
+          {repoSources.length > 1 && (
+            <div>
+              <label htmlFor="arch-repo-picker" className="sr-only">
+                Select repository for architecture diagram
+              </label>
+              <select
+                id="arch-repo-picker"
+                value={activeArchRepoId || ""}
+                onChange={(e) => onSelectArchSourceId?.(e.target.value)}
+                className="w-full rounded-lg bg-[#0a0e1a] border border-white/15 px-2.5 py-1.5 text-xs font-mono text-[#dfe2f3] focus:outline-none focus:border-secondary"
+              >
+                {repoSources.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {repoSources.length === 0 && (
+            <p className="text-sm text-[#958ea0] leading-relaxed">
+              Add a GitHub repo to see its architecture.
+            </p>
+          )}
+
+          {activeArchRepo && archStatus === "none" && (
+            <p className="text-sm text-[#958ea0] leading-relaxed">
+              {canGenerateArch
+                ? "Parse real imports and visualize modules, layers, and entry points."
+                : "Enable and finish indexing this repository to generate its architecture diagram."}
+            </p>
+          )}
+
+          {activeArchRepo && archStatus === "pending" && (
+            <div className="space-y-2.5" aria-label="Generating architecture diagram">
+              <div className="flex items-center gap-2 text-sm text-[#cbc3d7]">
+                <Loader2 size={14} className="animate-spin text-secondary" aria-hidden="true" />
+                <span>Analyzing repository imports…</span>
+              </div>
+              <div className="h-36 w-full rounded-xl bg-white/[0.06] animate-pulse" />
+            </div>
+          )}
+
+          {activeArchRepo && archStatus === "failed" && (
+            <div
+              role="alert"
+              className="rounded-lg border border-error/30 bg-error-container/20 p-3 text-sm text-error space-y-2"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{architectureArtifact?.error || "Could not generate architecture diagram."}</span>
+              </div>
+              <button
+                type="button"
+                disabled={!canGenerateArch}
+                onClick={() => onGenerateArchitecture?.(activeArchRepo.id)}
+                className="inline-flex items-center gap-1.5 text-sm text-white hover:underline cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          {activeArchRepo && archStatus === "ready" && archGroupCount > 0 && (
+            <div className="space-y-2.5">
+              {architectureArtifact?.stale && (
+                <div className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-200 flex items-center justify-between gap-2">
+                  <span>Sources changed. Regenerate</span>
+                  <button
+                    type="button"
+                    disabled={!canGenerateArch}
+                    onClick={() => onGenerateArchitecture?.(activeArchRepo.id)}
+                    className="text-sky-100 font-medium hover:underline cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary rounded"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              )}
+
+              <div className="h-[240px] w-full">
+                <ArchitectureCanvas
+                  data={archData}
+                  compact
+                  onOpenFile={onOpenFile}
+                  onAskAboutModule={onAskAboutModule}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#958ea0]">
+                <span>
+                  {archData?.repo} · {archGroupCount} modules · {archData?.stats?.edges || 0} edges
+                </span>
+                {architectureArtifact?.generated_at && (
+                  <span>{formatRelativeAge(architectureArtifact.generated_at)}</span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Notes & Briefing Section */}
@@ -716,6 +856,52 @@ export default function StudioPane({
                   setMindMapOpen(false);
                 }}
                 showMiniMap
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-screen Architecture Diagram Modal */}
+      {archOpen && archStatus === "ready" && archGroupCount > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Architecture: ${archData?.repo || "repository"}`}
+          className="fixed inset-0 z-50 bg-[#05060c]/85 backdrop-blur-md p-3 sm:p-6 flex items-center justify-center"
+        >
+          <div className="w-full h-[92vh] max-w-[1600px] rounded-2xl border border-white/15 bg-[#0b0f1c] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-white truncate">
+                  Architecture: {archData?.repo}
+                </h2>
+                <p className="text-xs text-[#958ea0] truncate">
+                  {archData?.summary ||
+                    `${archData?.stats?.files || 0} files · ${archGroupCount} modules · ${archData?.stats?.edges || 0} edges`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setArchOpen(false)}
+                aria-label="Close full screen architecture diagram"
+                className="p-2 rounded-lg border border-white/10 text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 p-3">
+              <ArchitectureCanvas
+                data={archData}
+                showMiniMap
+                onOpenFile={(sid, path) => {
+                  onOpenFile?.(sid, path);
+                  setArchOpen(false);
+                }}
+                onAskAboutModule={(prompt) => {
+                  onAskAboutModule?.(prompt);
+                  setArchOpen(false);
+                }}
               />
             </div>
           </div>

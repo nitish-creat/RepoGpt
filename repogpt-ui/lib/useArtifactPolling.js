@@ -123,13 +123,16 @@ export function useArtifactPolling({
   artifacts,
   onArtifactUpdate,
   pollFn = getArtifact,
+  architectureSourceId = null,
 }) {
   const onUpdateRef = useRef(onArtifactUpdate);
   const pollFnRef = useRef(pollFn);
+  const archSourceIdRef = useRef(architectureSourceId);
 
   useEffect(() => {
     onUpdateRef.current = onArtifactUpdate;
     pollFnRef.current = pollFn;
+    archSourceIdRef.current = architectureSourceId;
   });
 
   const pendingKey = useMemo(() => {
@@ -147,7 +150,10 @@ export function useArtifactPolling({
 
     const poller = createArtifactPoller({
       kinds,
-      pollFn: (kind) => pollFnRef.current(notebookId, kind),
+      pollFn: (kind) =>
+        kind === "architecture"
+          ? pollFnRef.current(notebookId, kind, archSourceIdRef.current)
+          : pollFnRef.current(notebookId, kind),
       onUpdate: (kind, data) => onUpdateRef.current?.(kind, data),
     });
 
