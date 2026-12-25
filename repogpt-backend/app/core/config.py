@@ -134,6 +134,10 @@ class Settings(BaseSettings):
     clone_timeout_seconds: int = 180
     embedding_dimension: int = 768
     daily_query_limit: int = 50
+    daily_artifact_limit: int = 20
+    artifact_timeout_seconds: int = 90
+    artifact_debounce_seconds: float = 2.0
+    artifact_auto_generate: bool = True
 
     # Embedding configuration
     # Model default is strictly all-mpnet-base-v2. Changing this breaks existing vectors.

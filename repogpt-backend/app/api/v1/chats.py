@@ -12,6 +12,7 @@ from app.api.v1.schemas import (
 from app.auth import CurrentUser, get_current_user
 from app.core.config import settings
 from app.db.repositories import (
+    clear_messages,
     create_message,
     get_daily_queries,
     get_notebook,
@@ -38,6 +39,18 @@ def get_notebook_messages(
     if msgs is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
     return msgs
+
+
+@router.delete("/notebooks/{notebook_id}/messages")
+def delete_notebook_messages(
+    notebook_id: uuid.UUID,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    deleted = clear_messages(db, current_user.id, notebook_id)
+    if deleted is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found")
+    return {"deleted": deleted}
 
 
 @router.post(

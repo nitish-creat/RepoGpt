@@ -253,4 +253,5 @@ class Usage(Base, TimestampMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
     day: Mapped[date] = mapped_column(Date, nullable=False)
     queries: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    artifacts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

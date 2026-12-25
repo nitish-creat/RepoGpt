@@ -1,4 +1,10 @@
-from app.db.repositories.chats import create_message, get_or_create_default_chat, list_messages
+from app.db.repositories.artifacts import (
+    get_artifact,
+    mark_artifact_failed,
+    mark_artifact_ready,
+    upsert_pending_artifact,
+)
+from app.db.repositories.chats import clear_messages, create_message, get_or_create_default_chat, list_messages
 from app.db.repositories.notebooks import (
     count_notebooks,
     create_notebook,
@@ -7,7 +13,7 @@ from app.db.repositories.notebooks import (
     list_notebooks,
     update_notebook,
 )
-from app.db.repositories.notes import create_note, delete_note, list_notes
+from app.db.repositories.notes import InvalidOriginMessageError, create_note, delete_note, list_notes
 from app.db.repositories.sources import (
     count_active_jobs_for_user,
     count_chunks_for_user,
@@ -25,9 +31,11 @@ from app.db.repositories.sources import (
     list_sources,
     update_source,
 )
-from app.db.repositories.usage import get_daily_queries, increment_daily_usage
+from app.db.repositories.usage import get_daily_artifacts, get_daily_queries, increment_daily_usage
 
 __all__ = [
+    "InvalidOriginMessageError",
+    "clear_messages",
     "count_active_jobs_for_user",
     "count_chunks_for_user",
     "count_notebooks",
@@ -40,6 +48,8 @@ __all__ = [
     "delete_notebook",
     "delete_note",
     "delete_source",
+    "get_artifact",
+    "get_daily_artifacts",
     "get_daily_queries",
     "get_latest_job_for_source",
     "get_latest_jobs_for_notebook",
@@ -55,6 +65,9 @@ __all__ = [
     "list_notebooks",
     "list_notes",
     "list_sources",
+    "mark_artifact_failed",
+    "mark_artifact_ready",
     "update_notebook",
     "update_source",
+    "upsert_pending_artifact",
 ]

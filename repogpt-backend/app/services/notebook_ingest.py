@@ -902,6 +902,17 @@ def run_repo_ingest_job(
             error=None,
             stats=final_stats,
         )
+        try:
+            from app.services.artifacts import schedule_auto_artifacts_for_notebook
+
+            if settings.artifact_auto_generate:
+                schedule_auto_artifacts_for_notebook(
+                    user_id=user_id,
+                    notebook_id=notebook_id,
+                    session_factory=make_session,
+                )
+        except Exception:
+            logger.warning("Auto-artifact hook skipped after ingest for nb=%s", notebook_id)
     except _SourceDeletedDuringIngest:
         db.rollback()
         logger.info("Repo ingest aborted cleanly because source_id=%s was deleted.", source_id)
@@ -1027,6 +1038,17 @@ def run_document_ingest_job(
             error=None,
             stats=final_stats,
         )
+        try:
+            from app.services.artifacts import schedule_auto_artifacts_for_notebook
+
+            if settings.artifact_auto_generate:
+                schedule_auto_artifacts_for_notebook(
+                    user_id=user_id,
+                    notebook_id=notebook_id,
+                    session_factory=make_session,
+                )
+        except Exception:
+            logger.warning("Auto-artifact hook skipped after ingest for nb=%s", notebook_id)
     except _SourceDeletedDuringIngest:
         db.rollback()
         logger.info("Document ingest aborted cleanly because source_id=%s was deleted.", source_id)

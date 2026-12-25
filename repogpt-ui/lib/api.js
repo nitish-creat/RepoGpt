@@ -285,4 +285,29 @@ export function deleteNote(noteId) {
   });
 }
 
+export function clearMessages(notebookId) {
+  return apiFetch(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/messages`,
+    { method: "DELETE" }
+  );
+}
+
+export function getArtifact(notebookId, kind) {
+  return apiFetch(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/artifacts/${encodeURIComponent(kind)}`,
+    { method: "GET" }
+  );
+}
+
+export function generateArtifact(notebookId, kind, body = null) {
+  const opts = { method: "POST" };
+  if (body && typeof body === "object") {
+    opts.body = JSON.stringify(body);
+  }
+  return apiFetch(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/artifacts/${encodeURIComponent(kind)}`,
+    opts
+  );
+}
+
 export { ApiError };

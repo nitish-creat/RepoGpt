@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class UserUsage(BaseModel):
     sources: int
     chunks: int
+    artifacts_today: int = 0
 
 
 class UserLimits(BaseModel):
@@ -15,6 +16,7 @@ class UserLimits(BaseModel):
     max_sources_per_user: int
     max_chunks_per_user: int
     max_active_jobs_per_user: int
+    max_artifacts_per_day: int = 20
 
 
 class UserMeResponse(BaseModel):
@@ -26,7 +28,7 @@ class UserMeResponse(BaseModel):
 
 class NotebookCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
-    description: Optional[str] = Field(default=None, max_length=2000)
+    description: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("title")
     @classmethod
@@ -39,7 +41,7 @@ class NotebookCreate(BaseModel):
 
 class NotebookUpdate(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
-    description: Optional[str] = Field(default=None, max_length=2000)
+    description: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("title")
     @classmethod
@@ -235,3 +237,17 @@ class ChatQueryResponse(BaseModel):
     verification: dict[str, Any]
     targeted_source: Optional[dict[str, Any]] = None
     retrieval_mode: Optional[str] = None
+
+
+class ArtifactGenerateRequest(BaseModel):
+    note_ids: Optional[list[uuid.UUID]] = None
+    save_as_note: bool = False
+
+
+class ArtifactResponse(BaseModel):
+    kind: str
+    status: str
+    content: Optional[dict[str, Any]] = None
+    stale: bool = False
+    generated_at: Optional[datetime] = None
+    error: Optional[str] = None

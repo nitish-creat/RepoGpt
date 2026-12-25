@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Chat, Message
@@ -70,3 +70,26 @@ def create_message(
     db.commit()
     db.refresh(msg)
     return msg
+
+
+def clear_messages(
+    db: Session, user_id: uuid.UUID, notebook_id: uuid.UUID
+) -> Optional[int]:
+    if get_notebook(db, user_id, notebook_id) is None:
+        return None
+    chat_ids = list(
+        db.scalars(
+            select(Chat.id).where(
+                Chat.notebook_id == notebook_id, Chat.user_id == user_id
+            )
+        ).all()
+    )
+    if not chat_ids:
+        return 0
+    result = db.execute(
+        delete(Message).where(
+            Message.chat_id.in_(chat_ids), Message.user_id == user_id
+        )
+    )
+    db.commit()
+    return int(result.rowcount or 0)
