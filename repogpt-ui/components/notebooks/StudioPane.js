@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   BookmarkPlus,
@@ -8,6 +9,7 @@ import {
   Copy,
   FileText,
   Loader2,
+  Maximize2,
   Network,
   Plus,
   RefreshCw,
@@ -15,16 +17,20 @@ import {
   StickyNote,
   Trash2,
   Workflow,
+  X,
 } from "lucide-react";
 import MessageContent from "@/components/MessageContent";
 
+const MindMapCanvas = dynamic(() => import("@/components/notebooks/MindMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-full w-full rounded-xl bg-[#0a0e1a] border border-white/10 flex items-center justify-center text-sm text-[#958ea0]">
+      Loading mind map…
+    </div>
+  ),
+});
+
 const COMING_SOON_CARDS = [
-  {
-    id: "mindmap",
-    title: "Mind map",
-    description: "Interactive concept graph across repos and docs.",
-    icon: Network,
-  },
   {
     id: "architecture",
     title: "Architecture",
@@ -48,14 +54,18 @@ function formatRelativeAge(isoString, nowMs = Date.now()) {
 
 export default function StudioPane({
   hasActiveSources,
+  sources = [],
   overviewArtifact,
   questionsArtifact,
   briefingArtifact,
+  mindMapArtifact = { status: "none", content: null, stale: false },
   onRegenerateOverview,
   onRefreshQuestions,
   onQuestionClick,
   onGenerateBriefing,
   onSaveBriefingAsNote,
+  onGenerateMindMap,
+  onSelectSource,
   notes,
   notesLoading,
   notesError,
@@ -73,6 +83,16 @@ export default function StudioPane({
   const [savingBriefingNote, setSavingBriefingNote] = useState(false);
   const [briefingSaveError, setBriefingSaveError] = useState("");
   const [briefingSaved, setBriefingSaved] = useState(false);
+  const [mindMapOpen, setMindMapOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mindMapOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setMindMapOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mindMapOpen]);
 
   const effectiveSelectedIds =
     selectedNoteIds === null
@@ -119,12 +139,19 @@ export default function StudioPane({
     : [];
   const bStatus = briefingArtifact?.status || "none";
   const bMarkdown = briefingArtifact?.content?.markdown || "";
+  const mmStatus = mindMapArtifact?.status || "none";
+  const mmTitle = mindMapArtifact?.content?.title || "Notebook Mind Map";
+  const mmNodes = Array.isArray(mindMapArtifact?.content?.nodes)
+    ? mindMapArtifact.content.nodes
+    : [];
 
   const liveAnnouncement =
     ovStatus === "pending"
       ? "Generating notebook overview…"
       : qStatus === "pending"
       ? "Generating suggested questions…"
+      : mmStatus === "pending"
+      ? "Generating mind map…"
       : bStatus === "pending"
       ? "Generating briefing…"
       : "";
@@ -302,8 +329,123 @@ export default function StudioPane({
           )}
         </div>
 
-        {/* Remaining coming soon cards (Mind map & Architecture) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
+        {/* Mind Map Card */}
+        <div className="rounded-xl border border-white/10 bg-[#15192b]/85 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Network size={16} className="text-primary shrink-0" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-white truncate">Mind map</h3>
+            </div>
+            {hasActiveSources && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {mmStatus === "ready" && mmNodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMindMapOpen(true)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm text-secondary hover:bg-secondary/15 border border-secondary/30 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  >
+                    <Maximize2 size={13} aria-hidden="true" />
+                    <span>Open</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={mmStatus === "pending"}
+                  onClick={onGenerateMindMap}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <RefreshCw
+                    size={13}
+                    className={mmStatus === "pending" ? "animate-spin" : ""}
+                    aria-hidden="true"
+                  />
+                  <span>{mmStatus === "none" ? "Generate" : "Regenerate"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!hasActiveSources && (
+            <p className="text-sm text-[#958ea0] leading-relaxed">
+              Add and enable a source to generate an interactive mind map.
+            </p>
+          )}
+
+          {hasActiveSources && mmStatus === "none" && (
+            <p className="text-sm text-[#958ea0] leading-relaxed">
+              Visualize key themes and relationships across your enabled sources.
+            </p>
+          )}
+
+          {hasActiveSources && mmStatus === "pending" && (
+            <div className="space-y-2.5" aria-label="Generating mind map">
+              <div className="flex items-center gap-2 text-sm text-[#cbc3d7]">
+                <Loader2 size={14} className="animate-spin text-primary" aria-hidden="true" />
+                <span>Generating mind map…</span>
+              </div>
+              <div className="h-36 w-full rounded-xl bg-white/[0.06] animate-pulse" />
+            </div>
+          )}
+
+          {hasActiveSources && mmStatus === "failed" && (
+            <div
+              role="alert"
+              className="rounded-lg border border-error/30 bg-error-container/20 p-3 text-sm text-error space-y-2"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{mindMapArtifact?.error || "Could not generate mind map."}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onGenerateMindMap}
+                className="inline-flex items-center gap-1.5 text-sm text-white hover:underline cursor-pointer"
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          {hasActiveSources && mmStatus === "ready" && mmNodes.length > 0 && (
+            <div className="space-y-2.5">
+              {mindMapArtifact?.stale && (
+                <div className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-200 flex items-center justify-between gap-2">
+                  <span>Sources changed. Regenerate</span>
+                  <button
+                    type="button"
+                    onClick={onGenerateMindMap}
+                    className="text-sky-100 font-medium hover:underline cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary rounded"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              )}
+
+              <div className="h-[260px] w-full">
+                <MindMapCanvas
+                  title={mmTitle}
+                  nodes={mmNodes}
+                  sources={sources}
+                  onSelectSource={onSelectSource}
+                  compact
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#958ea0]">
+                <span>
+                  {mmTitle} · {mmNodes.length} nodes
+                </span>
+                {mindMapArtifact?.generated_at && (
+                  <span>{formatRelativeAge(mindMapArtifact.generated_at)}</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Remaining coming soon card (Architecture) */}
+        <div className="grid grid-cols-1 gap-2.5">
           {COMING_SOON_CARDS.map((card) => {
             const Icon = card.icon;
             return (
@@ -536,6 +678,49 @@ export default function StudioPane({
           )}
         </div>
       </div>
+
+      {/* Full-screen Mind Map Modal */}
+      {mindMapOpen && mmStatus === "ready" && mmNodes.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Mind map: ${mmTitle}`}
+          className="fixed inset-0 z-50 bg-[#05060c]/85 backdrop-blur-md p-3 sm:p-6 flex items-center justify-center"
+        >
+          <div className="w-full h-[92vh] max-w-[1600px] rounded-2xl border border-white/15 bg-[#0b0f1c] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-white truncate">
+                  {mmTitle}
+                </h2>
+                <p className="text-xs font-mono text-[#958ea0]">
+                  {mmNodes.length} nodes · Scroll to zoom, drag to pan, click chevron to collapse
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMindMapOpen(false)}
+                aria-label="Close full screen mind map"
+                className="p-2 rounded-lg border border-white/10 text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 p-3">
+              <MindMapCanvas
+                title={mmTitle}
+                nodes={mmNodes}
+                sources={sources}
+                onSelectSource={(sid) => {
+                  onSelectSource?.(sid);
+                  setMindMapOpen(false);
+                }}
+                showMiniMap
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

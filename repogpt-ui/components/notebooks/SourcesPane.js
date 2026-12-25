@@ -46,6 +46,7 @@ export default function SourcesPane({
   sources,
   maxSources = 15,
   usage = null,
+  highlightedSourceId = null,
   loading,
   error,
   actionError,
@@ -364,7 +365,12 @@ export default function SourcesPane({
             return (
               <div
                 key={src.id}
-                className="rounded-xl border border-white/10 bg-[#171b2d]/75 p-3.5 space-y-2.5"
+                data-source-id={src.id}
+                className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
+                  highlightedSourceId === src.id
+                    ? "border-secondary/60 bg-secondary/[0.08] ring-1 ring-secondary/40"
+                    : "border-white/10 bg-[#171b2d]/75"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="min-w-0 flex items-start gap-2.5 flex-1">

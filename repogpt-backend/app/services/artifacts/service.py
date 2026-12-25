@@ -40,12 +40,13 @@ from app.db.repositories.sources import list_active_sources
 from app.db.repositories.usage import get_daily_artifacts, increment_daily_usage
 from app.services import llm
 from app.services.llm import LLMConfigError, LLMRateLimitError, LLMUnavailableError
+from app.services.mindmap import MindMapGenerationError, generate_mindmap_content
 from app.services.query_pipeline import _assemble_context
 from app.services.retrieval import _overview_search
 
 logger = logging.getLogger(__name__)
 
-VALID_ARTIFACT_KINDS = ("overview", "questions", "briefing")
+VALID_ARTIFACT_KINDS = ("overview", "questions", "briefing", "mindmap")
 MAX_QUESTION_LEN = 140
 TARGET_QUESTIONS_COUNT = 5
 
@@ -212,6 +213,8 @@ def _safe_llm_error_msg(exc: Exception, timeout_s: int) -> str:
         return "LLM provider is not configured correctly."
     if isinstance(exc, LLMUnavailableError):
         return "LLM service is temporarily unavailable. Please retry."
+    if isinstance(exc, MindMapGenerationError):
+        return str(exc)
     if isinstance(exc, (TimeoutError, FuturesTimeoutError)):
         return f"Artifact generation timed out after {timeout_s}s. Please retry."
     return "Could not generate artifact right now. Please retry."
@@ -328,7 +331,7 @@ def get_artifact_view(
     saved_hash = raw_content.get("sources_hash")
     stale = False
     if row.status == "ready":
-        if kind in ("overview", "questions"):
+        if kind in ("overview", "questions", "mindmap"):
             stale = saved_hash != current_hash
         elif kind == "briefing":
             notes = list_notes(db, user_id, notebook_id) or []
@@ -565,6 +568,16 @@ def run_artifact_generation(
                 save_as_note=save_as_note,
                 timeout_s=timeout_s,
             )
+        elif kind == "mindmap":
+            content = generate_mindmap_content(
+                db,
+                user_id=user_id,
+                notebook_id=notebook_id,
+                active_sources=active_sources,
+                sources_hash=current_hash,
+                timeout_s=timeout_s,
+                llm_fn=llm.generate,
+            )
         else:
             raise ValueError(f"Unknown artifact kind: {kind}")
 
@@ -625,7 +638,7 @@ def enqueue_artifact_generation(
                 return existing_row, existing_fut
 
     active_sources = list_active_sources(db, user_id, notebook_id) or []
-    if kind in ("overview", "questions") and not active_sources:
+    if kind in ("overview", "questions", "mindmap") and not active_sources:
         raise ArtifactPreconditionError("Add and enable a source first")
 
     if kind == "briefing":
