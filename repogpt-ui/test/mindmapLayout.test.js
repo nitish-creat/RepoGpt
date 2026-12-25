@@ -10,7 +10,35 @@ import {
   getVisibleNodesAndEdges,
   layoutMindMap,
 } from "@/lib/mindmapLayout";
+const mockFitView = vi.fn();
+const mockZoomIn = vi.fn();
+const mockZoomOut = vi.fn();
+let mockNodesInitialized = true;
+let capturedPanelChildren = null;
+
+vi.mock("@xyflow/react", () => ({
+  ReactFlowProvider: ({ children }) => children,
+  ReactFlow: ({ children }) => React.createElement("div", { "data-testid": "rf" }, children),
+  Panel: ({ position, children }) => {
+    capturedPanelChildren = children;
+    return React.createElement("div", { "data-panel-pos": position }, children);
+  },
+  Background: () => null,
+  MiniMap: () => null,
+  Handle: () => null,
+  Position: { Left: "left", Right: "right" },
+  useReactFlow: () => ({
+    fitView: mockFitView,
+    zoomIn: mockZoomIn,
+    zoomOut: mockZoomOut,
+  }),
+  useNodesInitialized: () => mockNodesInitialized,
+}));
+
+vi.mock("@xyflow/react/dist/style.css", () => ({}));
+
 import StudioPane from "@/components/notebooks/StudioPane";
+import MindMap from "@/components/notebooks/MindMap";
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -150,5 +178,80 @@ describe("StudioPane Mind map card states", () => {
     expect(readyHtml).toContain("Regenerate");
     expect(readyHtml).toContain("Sources changed. Regenerate");
     expect(readyHtml).toContain("Repo Architecture Map · 5 nodes");
+  });
+});
+
+function findElementByAriaLabel(node, targetLabel) {
+  if (!node) return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findElementByAriaLabel(child, targetLabel);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (typeof node !== "object") return null;
+  if (node.props?.["aria-label"] === targetLabel) return node;
+  return findElementByAriaLabel(node.props?.children, targetLabel);
+}
+
+describe("MindMap Fit view toolbar button", () => {
+  it("renders inside ReactFlow Panel and calls fitView directly when nodes are initialized", () => {
+    mockFitView.mockClear();
+    mockNodesInitialized = true;
+    capturedPanelChildren = null;
+
+    const compactHtml = renderToStaticMarkup(
+      React.createElement(MindMap, {
+        title: "Compact",
+        nodes: SAMPLE_NODES,
+        compact: true,
+      })
+    );
+    expect(compactHtml).toContain('data-panel-pos="top-right"');
+    const compactFitBtn = findElementByAriaLabel(capturedPanelChildren, "Fit view");
+    expect(compactFitBtn).toBeTruthy();
+    compactFitBtn.props.onClick();
+    expect(mockFitView).toHaveBeenCalledTimes(1);
+    expect(mockFitView).toHaveBeenCalledWith({
+      padding: 0.18,
+      duration: 240,
+      minZoom: 0.25,
+      maxZoom: 1.5,
+    });
+
+    // Full-screen mode (compact=false) also invokes fitView directly
+    mockFitView.mockClear();
+    capturedPanelChildren = null;
+    renderToStaticMarkup(
+      React.createElement(MindMap, {
+        title: "Fullscreen",
+        nodes: SAMPLE_NODES,
+        compact: false,
+      })
+    );
+    const fullFitBtn = findElementByAriaLabel(capturedPanelChildren, "Fit view");
+    expect(fullFitBtn).toBeTruthy();
+    fullFitBtn.props.onClick();
+    expect(mockFitView).toHaveBeenCalledWith({
+      padding: 0.18,
+      duration: 240,
+      minZoom: 0.25,
+      maxZoom: 1.5,
+    });
+
+    // Does not call fitView before nodes are initialized
+    mockFitView.mockClear();
+    mockNodesInitialized = false;
+    capturedPanelChildren = null;
+    renderToStaticMarkup(
+      React.createElement(MindMap, {
+        title: "Unmeasured",
+        nodes: SAMPLE_NODES,
+      })
+    );
+    const unmeasuredFitBtn = findElementByAriaLabel(capturedPanelChildren, "Fit view");
+    unmeasuredFitBtn.props.onClick();
+    expect(mockFitView).not.toHaveBeenCalled();
   });
 });

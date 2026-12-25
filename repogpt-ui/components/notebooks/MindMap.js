@@ -5,9 +5,11 @@ import {
   Background,
   Handle,
   MiniMap,
+  Panel,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -110,6 +112,12 @@ function MindMapNode({ data, selected }) {
 }
 
 const NODE_TYPES = { mindMapNode: MindMapNode };
+const FIT_VIEW_OPTIONS = {
+  padding: 0.18,
+  duration: 240,
+  minZoom: 0.25,
+  maxZoom: 1.5,
+};
 
 function MindMapInner({
   title,
@@ -120,6 +128,7 @@ function MindMapInner({
   compact = false,
 }) {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
   const wrapperRef = useRef(null);
 
   const [collapsedIds, setCollapsedIds] = useState(() =>
@@ -142,17 +151,16 @@ function MindMapInner({
 
   const handleExpandAll = useCallback(() => {
     setCollapsedIds(getExpandAllCollapsedIds());
-    setTimeout(() => fitView?.({ padding: 0.18, duration: 240 }), 40);
-  }, [fitView]);
+  }, []);
 
   const handleCollapseAll = useCallback(() => {
     setCollapsedIds(getCollapseAllIds(nodes));
-    setTimeout(() => fitView?.({ padding: 0.18, duration: 240 }), 40);
-  }, [nodes, fitView]);
+  }, [nodes]);
 
   const handleFit = useCallback(() => {
-    fitView?.({ padding: 0.18, duration: 240 });
-  }, [fitView]);
+    if (!nodesInitialized) return;
+    fitView?.(FIT_VIEW_OPTIONS);
+  }, [fitView, nodesInitialized]);
 
   const handleDownloadPng = useCallback(async () => {
     if (!wrapperRef.current || exporting) return;
@@ -199,11 +207,9 @@ function MindMapInner({
   }, [nodes, collapsedIds, selectedNode?.id, handleToggleCollapse]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fitView?.({ padding: 0.18, duration: 180 });
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [flowNodes.length, fitView]);
+    if (!nodesInitialized || flowNodes.length === 0) return;
+    fitView?.(FIT_VIEW_OPTIONS);
+  }, [flowNodes.length, nodesInitialized, fitView]);
 
   const detailNode = selectedNode || hoveredNode;
   const detailSource = detailNode?.source_id
@@ -219,7 +225,6 @@ function MindMapInner({
         nodes={flowNodes}
         edges={flowEdges}
         nodeTypes={NODE_TYPES}
-        fitView
         minZoom={0.25}
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
@@ -237,72 +242,75 @@ function MindMapInner({
             className="!bg-[#0f1322] !border !border-white/10 !rounded-lg"
           />
         )}
-      </ReactFlow>
 
-      {/* Toolbar */}
-      <div className="absolute top-2.5 right-2.5 z-10 flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#0d111f]/90 backdrop-blur-md p-1">
-        <button
-          type="button"
-          onClick={() => zoomIn?.({ duration: 150 })}
-          aria-label="Zoom in"
-          title="Zoom in"
-          className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+        {/* Toolbar rendered inside React Flow Panel layer */}
+        <Panel
+          position="top-right"
+          className="nodrag nopan flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#0d111f]/90 backdrop-blur-md p-1"
         >
-          <Plus size={14} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomOut?.({ duration: 150 })}
-          aria-label="Zoom out"
-          title="Zoom out"
-          className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-        >
-          <Minus size={14} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={handleFit}
-          aria-label="Fit view"
-          title="Fit view"
-          className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-        >
-          <Maximize2 size={14} aria-hidden="true" />
-        </button>
-        {!compact && (
-          <>
-            <span className="w-px h-4 bg-white/10 mx-0.5" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={handleExpandAll}
-              className="px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-            >
-              Expand all
-            </button>
-            <button
-              type="button"
-              onClick={handleCollapseAll}
-              className="px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-            >
-              Collapse all
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleDownloadPng}
-              aria-label="Download PNG"
-              title="Download PNG"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-secondary hover:bg-secondary/15 cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-            >
-              {exporting ? (
-                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Download size={13} aria-hidden="true" />
-              )}
-              <span>PNG</span>
-            </button>
-          </>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => zoomIn?.({ duration: 150 })}
+            aria-label="Zoom in"
+            title="Zoom in"
+            className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          >
+            <Plus size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomOut?.({ duration: 150 })}
+            aria-label="Zoom out"
+            title="Zoom out"
+            className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          >
+            <Minus size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={handleFit}
+            aria-label="Fit view"
+            title="Fit view"
+            className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          >
+            <Maximize2 size={14} aria-hidden="true" />
+          </button>
+          {!compact && (
+            <>
+              <span className="w-px h-4 bg-white/10 mx-0.5" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={handleExpandAll}
+                className="px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+              >
+                Expand all
+              </button>
+              <button
+                type="button"
+                onClick={handleCollapseAll}
+                className="px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+              >
+                Collapse all
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={handleDownloadPng}
+                aria-label="Download PNG"
+                title="Download PNG"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-secondary hover:bg-secondary/15 cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+              >
+                {exporting ? (
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download size={13} aria-hidden="true" />
+                )}
+                <span>PNG</span>
+              </button>
+            </>
+          )}
+        </Panel>
+      </ReactFlow>
 
       {/* Node summary & source chip */}
       {detailNode && (detailNode.summary || detailSource) && (
