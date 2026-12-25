@@ -329,7 +329,7 @@ describe("CitationDrawer & helpers", () => {
 });
 
 describe("StudioPane & Day 6 ChatPane controls", () => {
-  it("renders empty state when no ready sources and keeps Mind map/Architecture Coming soon", () => {
+  it("renders empty state when no ready sources and keeps Architecture Coming soon", () => {
     const html = renderToStaticMarkup(
       React.createElement(StudioPane, {
         hasActiveSources: false,
