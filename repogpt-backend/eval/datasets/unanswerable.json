@@ -1,0 +1,10 @@
+[
+  {"id": "un-01", "question": "What is the exact AWS account ID used for RepoGPT production deployments?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-02", "question": "How much revenue did Meridian Cloud generate in Q4 2025?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-03", "question": "What is the CEO's mobile phone number in billing_policy.txt?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-04", "question": "Which Kubernetes Helm chart values configure Meridian autoscaling?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-05", "question": "What Stripe webhook signing secret is hardcoded in RepoGPT?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-06", "question": "Who won the 2026 Nobel Prize in Physics according to release_notes.txt?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-07", "question": "What is the Redis cluster password listed in deployment_guide.md?", "type": "unanswerable", "gold_files": [], "gold_keywords": []},
+  {"id": "un-08", "question": "How does RepoGPT integrate with Salesforce CRM webhooks?", "type": "unanswerable", "gold_files": [], "gold_keywords": []}
+]

@@ -1,0 +1,18 @@
+Meridian Cloud Billing and Refund Policy (Effective January 2026)
+
+Subscription Plans:
+- Free Sandbox: $0/month, includes 2 workspaces and 1,000 monthly API credits.
+- Team Pro: $49/month per workspace, includes 25,000 monthly API credits and email support.
+- Enterprise Custom: annual invoicing, dedicated VPC peering, and 99.95% uptime SLA.
+
+Payment Terms:
+All invoiced annual accounts carry Net 30 payment terms from the invoice issue date.
+Overdue invoices accrue no late fees for the first 10 calendar days; accounts past 30 days overdue enter read-only grace mode.
+
+Refund Window:
+Monthly Team Pro subscriptions are eligible for a full refund within 14 calendar days of the initial charge.
+Annual contracts may cancel within 30 calendar days for a pro-rated refund of unused full months.
+Overage credit packs are non-refundable once any credits in the pack have been consumed.
+
+Billing Contact:
+For invoice corrections or VAT certificates, contact billing-ops@meridian-example.invalid.

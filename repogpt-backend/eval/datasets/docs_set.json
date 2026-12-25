@@ -1,0 +1,12 @@
+[
+  {"id": "doc-01", "question": "What port does the Meridian API server listen on?", "type": "document", "gold_files": ["deployment_guide.md"], "gold_keywords": ["8443"]},
+  {"id": "doc-02", "question": "What are the liveness and readiness probe endpoints in deployment_guide.md?", "type": "document", "gold_files": ["deployment_guide.md"], "gold_keywords": ["/internal/livez", "/internal/readyz"]},
+  {"id": "doc-03", "question": "When do automated PostgreSQL snapshots run and where are they replicated?", "type": "document", "gold_files": ["deployment_guide.md"], "gold_keywords": ["02:30 UTC", "eu-west-1"]},
+  {"id": "doc-04", "question": "What UID does the production Alpine container run as and how long is graceful shutdown?", "type": "document", "gold_files": ["deployment_guide.md"], "gold_keywords": ["10001", "25 seconds"]},
+  {"id": "doc-05", "question": "How much does the Team Pro plan cost per month and how many API credits are included?", "type": "document", "gold_files": ["billing_policy.txt"], "gold_keywords": ["49", "25,000"]},
+  {"id": "doc-06", "question": "What are the payment terms for invoiced annual accounts in billing_policy.txt?", "type": "document", "gold_files": ["billing_policy.txt"], "gold_keywords": ["Net 30"]},
+  {"id": "doc-07", "question": "What is the refund window for monthly Team Pro subscriptions vs annual contracts?", "type": "document", "gold_files": ["billing_policy.txt"], "gold_keywords": ["14", "30"]},
+  {"id": "doc-08", "question": "When is the deprecated legacy v1 token endpoint scheduled for removal?", "type": "document", "gold_files": ["release_notes.txt"], "gold_keywords": ["/oauth/legacy-token", "2026-09-30"]},
+  {"id": "doc-09", "question": "What breaking change was introduced in Meridian Platform Version 4.0.0?", "type": "document", "gold_files": ["release_notes.txt"], "gold_keywords": ["ISO-8601", "PostgreSQL", "16"]},
+  {"id": "doc-10", "question": "How much was worker pool cold-start latency reduced in Version 4.2.0?", "type": "document", "gold_files": ["release_notes.txt"], "gold_keywords": ["4.8", "1.9"]}
+]

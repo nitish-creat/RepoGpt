@@ -1,0 +1,588 @@
+{
+  "timestamp": "2026-12-25T09:47:26.729781+00:00",
+  "config": "baseline",
+  "embedding_model": "all-mpnet-base-v2",
+  "embedding_device": "cuda",
+  "llm_provider": "gemini",
+  "dataset_sizes": {
+    "repogpt_self": 25,
+    "docs_set": 10,
+    "unanswerable": 8
+  },
+  "retrieval_overall": {
+    "count": 35,
+    "mrr": 0.8381,
+    "hit@1": 0.8,
+    "hit@3": 0.8857,
+    "hit@5": 0.8857,
+    "hit@8": 0.8857
+  },
+  "retrieval_repo": {
+    "count": 25,
+    "mrr": 0.7733,
+    "hit@1": 0.72,
+    "hit@3": 0.84,
+    "hit@5": 0.84,
+    "hit@8": 0.84
+  },
+  "retrieval_docs": {
+    "count": 10,
+    "mrr": 1.0,
+    "hit@1": 1.0,
+    "hit@3": 1.0,
+    "hit@5": 1.0,
+    "hit@8": 1.0
+  },
+  "citations": {
+    "answers": 35,
+    "total_citations": 198,
+    "pct_verified": 99.49,
+    "pct_exists": 0.51,
+    "pct_fabricated": 0.0,
+    "pct_answers_with_verified": 100.0,
+    "pct_answers_with_fabricated": 0.0
+  },
+  "judge": {
+    "calls_used": 43,
+    "max_calls": 60,
+    "pct_faithful": 82.9,
+    "pct_correct": 80.0
+  },
+  "hallucination": {
+    "count": 8,
+    "pct_refused_keyword": 75.0,
+    "pct_refused_judge": 100.0,
+    "pct_fabricated_citations": 12.5
+  },
+  "latency": {
+    "retrieval_p50_ms": 773.82,
+    "retrieval_p95_ms": 999.99,
+    "e2e_p50_s": 4.6,
+    "e2e_p95_s": 12.83
+  },
+  "ablations": [
+    {
+      "name": "baseline",
+      "metrics": {
+        "count": 35,
+        "mrr": 0.8381,
+        "hit@1": 0.8,
+        "hit@3": 0.8857,
+        "hit@5": 0.8857,
+        "hit@8": 0.8857
+      }
+    },
+    {
+      "name": "no_source_routing",
+      "metrics": {
+        "count": 35,
+        "mrr": 0.8381,
+        "hit@1": 0.8,
+        "hit@3": 0.8857,
+        "hit@5": 0.8857,
+        "hit@8": 0.8857
+      }
+    },
+    {
+      "name": "no_rerank_boosts",
+      "metrics": {
+        "count": 35,
+        "mrr": 0.7262,
+        "hit@1": 0.6571,
+        "hit@3": 0.8,
+        "hit@5": 0.8286,
+        "hit@8": 0.8286
+      }
+    },
+    {
+      "name": "no_source_diversity",
+      "metrics": {
+        "count": 35,
+        "mrr": 0.8417,
+        "hit@1": 0.8,
+        "hit@3": 0.8857,
+        "hit@5": 0.8857,
+        "hit@8": 0.9143
+      }
+    },
+    {
+      "name": "top_k_4",
+      "metrics": {
+        "count": 35,
+        "mrr": 0.8286,
+        "hit@1": 0.8,
+        "hit@3": 0.8571,
+        "hit@5": 0.8571,
+        "hit@8": 0.8571
+      }
+    },
+    {
+      "name": "top_k_12",
+      "metrics": {
+        "count": 35,
+        "mrr": 0.8381,
+        "hit@1": 0.8,
+        "hit@3": 0.8857,
+        "hit@5": 0.8857,
+        "hit@8": 0.8857
+      }
+    }
+  ],
+  "records_summary": [
+    {
+      "id": "rg-01",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 618.4,
+      "e2e_s": 6.68,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the verification process and includes the required keywords."
+      }
+    },
+    {
+      "id": "rg-02",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 626.1,
+      "e2e_s": 4.18,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the function and file location for the citation tiers based on the provided context."
+      }
+    },
+    {
+      "id": "rg-03",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 580.2,
+      "e2e_s": 3.82,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately explains the process using the required keywords and context."
+      }
+    },
+    {
+      "id": "rg-04",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 613.8,
+      "e2e_s": 6.82,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer correctly explains _match_mentioned_source, including restricted/boosted logic and file handling."
+      }
+    },
+    {
+      "id": "rg-05",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 620.9,
+      "e2e_s": 4.6,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the function and file, and explains the logic using the provided context."
+      }
+    },
+    {
+      "id": "rg-06",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 773.8,
+      "e2e_s": 5.55,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the triggers (startup config, rate limits, service unavailability) and mentions the required setting."
+      }
+    },
+    {
+      "id": "rg-07",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 470.3,
+      "e2e_s": 5.84,
+      "judge": {
+        "faithful": true,
+        "correct": false,
+        "reason": "The answer failed to identify the 768 dimension, which is standard for all-mpnet-base-v2 and implied by the context."
+      }
+    },
+    {
+      "id": "rg-08",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 755.9,
+      "e2e_s": 4.03,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the quotas (15, 60, 30000) based on the provided context."
+      }
+    },
+    {
+      "id": "rg-09",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 623.2,
+      "e2e_s": 4.94,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the use of COPY and binary serialization for efficient Postgres ingestion."
+      }
+    },
+    {
+      "id": "rg-10",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 628.6,
+      "e2e_s": 3.97,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the use of ThreadPoolExecutor and ingest_max_concurrency based on the provided code."
+      }
+    },
+    {
+      "id": "rg-11",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 593.7,
+      "e2e_s": 3.49,
+      "judge": {
+        "faithful": false,
+        "correct": false,
+        "reason": "The answer cites non-existent files (StudioPane.js, Day7_Report.md) not present in the provided context."
+      }
+    },
+    {
+      "id": "rg-12",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 591.8,
+      "e2e_s": 4.23,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the retry and repair logic using the provided context."
+      }
+    },
+    {
+      "id": "rg-13",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 631.3,
+      "e2e_s": 5.56,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the use of ast for Python and regex for JS/TS, incorporating the expected keywords."
+      }
+    },
+    {
+      "id": "rg-14",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 920.6,
+      "e2e_s": 20.32,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer correctly identifies app/db/models.py as the location for the requested tables."
+      }
+    },
+    {
+      "id": "rg-15",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 898.1,
+      "e2e_s": 4.89,
+      "judge": {
+        "faithful": false,
+        "correct": false,
+        "reason": "The answer fails to mention 'origin_message_id' or the 'Sources:' footer as required by the prompt."
+      }
+    },
+    {
+      "id": "rg-16",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 975.1,
+      "e2e_s": 5.29,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the validation process using the required keywords and context."
+      }
+    },
+    {
+      "id": "rg-17",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 941.4,
+      "e2e_s": 5.07,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the AST-based parsing process and chunking logic using the provided context."
+      }
+    },
+    {
+      "id": "rg-18",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 1067.2,
+      "e2e_s": 9.62,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer correctly identifies node_modules and mentions .git as an ignored directory based on the provided code comments."
+      }
+    },
+    {
+      "id": "rg-19",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 938.6,
+      "e2e_s": 5.57,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the polling logic, backoff (2000ms/5000ms), and tab visibility pausing using the provided context."
+      }
+    },
+    {
+      "id": "rg-20",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 920.5,
+      "e2e_s": 4.4,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the fitView logic using the provided context and includes the required keywords."
+      }
+    },
+    {
+      "id": "rg-21",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 956.1,
+      "e2e_s": 6.55,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately describes the use of buildMermaidFlowchart and the flowchart syntax generation process."
+      }
+    },
+    {
+      "id": "rg-22",
+      "split": "repo",
+      "hit1": 0,
+      "tier": "verified",
+      "retrieval_ms": 862.8,
+      "e2e_s": 5.05,
+      "judge": {
+        "faithful": false,
+        "correct": false,
+        "reason": "The answer hallucinates file paths and logic (e.g., regex, normalization) not present in the provided context."
+      }
+    },
+    {
+      "id": "rg-23",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 1058.0,
+      "e2e_s": 64.7,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the use of CORSMiddleware and cors_origins_list based on the provided context."
+      }
+    },
+    {
+      "id": "rg-24",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 837.5,
+      "e2e_s": 5.23,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately explains the hashing mechanism and the architecture source validation logic using the provided code."
+      }
+    },
+    {
+      "id": "rg-25",
+      "split": "repo",
+      "hit1": 1,
+      "tier": "exists",
+      "retrieval_ms": 850.3,
+      "e2e_s": 3.92,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately explains the windowing logic using the expected keywords and context."
+      }
+    },
+    {
+      "id": "doc-01",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 585.0,
+      "e2e_s": 2.16,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer correctly identifies port 8443 as stated in the provided deployment guide."
+      }
+    },
+    {
+      "id": "doc-02",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 375.8,
+      "e2e_s": 2.4,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the endpoints and provides context from the source document."
+      }
+    },
+    {
+      "id": "doc-03",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 893.7,
+      "e2e_s": 3.87,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately reflects the provided context regarding snapshot timing and replication region."
+      }
+    },
+    {
+      "id": "doc-04",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 874.1,
+      "e2e_s": 3.29,
+      "judge": {
+        "faithful": false,
+        "correct": false,
+        "reason": "The provided context does not contain information about the UID or graceful shutdown duration."
+      }
+    },
+    {
+      "id": "doc-05",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 644.0,
+      "e2e_s": 6.11,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately reflects the pricing and credit information provided in the context."
+      }
+    },
+    {
+      "id": "doc-06",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 354.5,
+      "e2e_s": 2.44,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies Net 30 terms and provides relevant context from the source."
+      }
+    },
+    {
+      "id": "doc-07",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 866.2,
+      "e2e_s": 3.63,
+      "judge": {
+        "faithful": false,
+        "correct": false,
+        "reason": "The context provided is truncated and does not contain the refund policy for annual contracts."
+      }
+    },
+    {
+      "id": "doc-08",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 872.9,
+      "e2e_s": 4.46,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately identifies the endpoint and removal date using the provided release notes."
+      }
+    },
+    {
+      "id": "doc-09",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 647.0,
+      "e2e_s": 4.53,
+      "judge": {
+        "faithful": false,
+        "correct": false,
+        "reason": "The context provided for version 4.0.0 is truncated and does not mention the PostgreSQL version requirement."
+      }
+    },
+    {
+      "id": "doc-10",
+      "split": "doc",
+      "hit1": 1,
+      "tier": "verified",
+      "retrieval_ms": 936.8,
+      "e2e_s": 3.33,
+      "judge": {
+        "faithful": true,
+        "correct": true,
+        "reason": "The answer accurately reflects the information provided in the release notes section of the context."
+      }
+    }
+  ]
+}
