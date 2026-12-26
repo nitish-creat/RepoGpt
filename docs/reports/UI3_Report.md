@@ -103,3 +103,30 @@
   4. Resize cleanly down to `390px` mobile and `768px` tablet; verify stacked cards, zero horizontal scrollbar, and mobile menu focus trap + `Esc`.
   5. Toggle `prefers-reduced-motion: reduce` in OS/DevTools; verify no Lenis/pinning/cursor/tilt motion and every section renders crisp and statically stacked.
   6. Tab across all links/buttons, open `"Show every number"` + FAQ items, visit `/login`, `/privacy`, `/terms`, `/404`, and test GitHub sign-in.
+
+
+---
+
+## 7. UI3b — Hero Right Side Upgrade ("live inspect" panel)
+
+- **Prompt:** Saved at `docs/prompts/Antigravity_Prompt_UI3b_Hero_Right_Panel.md`.
+- **What Changed:**
+  - Replaced the loose right-edge hero marginalia with `<HeroInspectPanel />` (`components/marketing/HeroInspectPanel.js`), occupying ~53.4% (`6.1 / 11.4` grid tracks) of the desktop hero row vertically centered beside the unchanged left copy/headline column.
+  - Designed `#0E1013` window chrome (`1px` `rgba(255,255,255,0.10)` border, `14px` radius, deep elevation, single subtle `#60A5FA` top-edge hairline), `nitish-creat/RepoGpt` status header + `"Sample"` chip grouped cleanly on the left so top-right space never collides, `55%` chat / `45%` source split on desktop, and compact vertical stack below `1024px`.
+  - Moved the two `REAL_NUMBERS` metrics completely out of the code field into a clean 2-column stat row directly beneath the hero panel (`99.5%` `#60A5FA` primary, `88.6%` `#FFFFFF` secondary, labeled `"measured on our eval set"`).
+  - Updated `HeroCodeField.js` with left and right directional scrims so background lines only peek softly through open margins without colliding with hero typography or stats.
+- **How the 12-Second Auto-Play Loop Works:**
+  - Runs at ~20fps via `requestAnimationFrame` (`typing` `0–2.4s` -> `answering` `2.4–5.8s` -> glowing citation chip `5.8–7.2s` -> verified source viewer + brightened top-right `"Citation verified"` satellite toast `7.2–11.1s` -> reset fade `11.1–12.0s`).
+  - Pauses automatically on hover, `document.hidden`, or off-screen (`IntersectionObserver`).
+  - All Q&A and code lines remain mounted in the DOM (with full-sentence `aria-label` attributes); SSR, `prefers-reduced-motion: reduce`, touch pointers, and `< 768px` mobile render the static `"verified"` final state cleanly.
+  - Includes subtle <= 4deg 3D panel tilt, top-right satellite differential parallax, soft specular surface sheen, and blue reticle cursor on desktop fine pointers.
+- **Data Verification:**
+  - Stored real repo Q&A (`"Where are CORS origins configured in RepoGPT?"` -> `app/main.py:40-46`) in `repogpt-ui/lib/heroPanelData.js` (`startLine: 39`, lines `39–46` verbatim from `repogpt-backend/app/main.py`).
+  - Added disk line-parity assertion + `HeroCodeField` zero-stats check + `Hero` single-CTA/verified-static tests in `repogpt-ui/test/landing.test.js`.
+- **Verification Results:**
+  - `npm test`: `12 passed (12)` files, `69 passed (69)` tests (`5.66 s`).
+  - `npm run lint`: `0` errors (`1` pre-existing font warning in `app/layout.js`).
+  - `npm run build`: clean exit `0` (`/` initial chunks `804.2 KB` raw / `258.1 KB` gzip; zero `three`/`@xyflow/react`).
+  - **Screenshots (`channel: "msedge"` via Playwright):** Captured `ui3b_hero_1440_typing.png`, `ui3b_hero_1440_verified.png`, `ui3b_hero_390.png` (and refreshed `desktop_01_hero.png`, `mobile_01_hero.png`) in `docs/images/ui3/`. Verified `0` console errors, `h1PanelOverlap: false`, `statsBelowPanel: true`, and `noOverflow: true` across `1440`, `1280`, `1024`, `768`, and `390`.
+- **Known Gap / Trade-off:**
+  - *Scroll continuity (item #10):* Instead of reparenting `HeroInspectPanel` directly into `PinnedStory` scene 1 via DOM Flip (where Hero shows the CORS Q&A while Scene 1 shows adding repos/PDFs/DOCX), kept Hero and `WorkspaceMockup` as clean modular components with a subtle GSAP scroll scale/translate exit transition on `HeroInspectPanel` (`scale: 0.96, y: -18`) to avoid pin jitter across mismatched content.
