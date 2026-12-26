@@ -4,11 +4,11 @@ export default function Eyebrow({
   className = "",
 }) {
   const toneClass =
-    tone === "dark"
-      ? "text-[#A1A1AA]"
-      : tone === "accent"
-      ? "text-[#2563EB]"
-      : "text-[#6B6B6B]";
+    tone === "accent"
+      ? "text-[#60A5FA]"
+      : tone === "muted"
+      ? "text-[#71717A]"
+      : "text-[#A1A1AA]";
 
   return (
     <p

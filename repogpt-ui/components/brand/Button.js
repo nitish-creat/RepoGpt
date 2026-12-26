@@ -3,23 +3,17 @@ import { Loader2 } from "lucide-react";
 
 const VARIANT_CLASSES = {
   primary:
-    "bg-[#0A0A0A] text-white border border-[#0A0A0A] hover:bg-[#1F1F1F] active:bg-black rounded-[10px] shadow-[0_1px_2px_rgba(10,10,10,0.04)]",
-  "primary-dark":
-    "bg-white text-[#0A0A0A] border border-white hover:bg-[#E5E2DC] active:bg-[#D6D3CC] rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,0.2)]",
+    "bg-white text-[#07080A] border border-white hover:bg-[#F4F4F5] active:bg-[#E4E4E7] rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,0.28)]",
   ghost:
-    "bg-transparent text-[#0A0A0A] border border-[#E5E2DC] hover:bg-white active:bg-[#EFECE6] rounded-[10px]",
-  "ghost-dark":
-    "bg-transparent text-white border border-white/20 hover:bg-white/10 active:bg-white/15 rounded-[10px]",
+    "bg-transparent text-[#F4F4F5] border border-white/[0.14] hover:bg-[#15181D] hover:border-white/[0.24] active:bg-[#1C2027] rounded-[10px]",
   "text-link":
-    "bg-transparent text-[#2563EB] hover:text-[#1D4ED8] hover:underline px-2 rounded-[6px]",
-  "text-link-dark":
     "bg-transparent text-[#60A5FA] hover:text-white hover:underline px-2 rounded-[6px]",
 };
 
 export default function Button({
   children,
   variant = "primary",
-  surface = "light",
+  surface = "dark",
   href = null,
   type = "button",
   disabled = false,
@@ -27,16 +21,11 @@ export default function Button({
   loadingText = null,
   fullWidth = false,
   icon = null,
+  cursorLabel = null,
   className = "",
   onClick,
   ...rest
 }) {
-  const resolvedVariant =
-    surface === "dark" &&
-    (variant === "primary" || variant === "ghost" || variant === "text-link")
-      ? `${variant}-dark`
-      : variant;
-
   const isTextLink = variant === "text-link";
   const paddingClass = isTextLink ? "py-2 px-2" : "px-5 py-2.5";
   const widthClass = fullWidth ? "w-full" : "";
@@ -44,19 +33,21 @@ export default function Button({
 
   const baseClasses = [
     "inline-flex items-center justify-center gap-2.5 min-h-[44px] font-medium text-[15px] leading-none",
-    "transition-[background-color,color,border-color,opacity] duration-150 motion-reduce:transition-none",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2",
+    "transition-[background-color,color,border-color,opacity,transform] duration-150 motion-reduce:transition-none",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA] focus-visible:ring-offset-2",
     surface === "dark"
-      ? "focus-visible:ring-offset-[#0A0A0A]"
-      : "focus-visible:ring-offset-[#F5F3EF]",
+      ? "focus-visible:ring-offset-[#07080A]"
+      : "focus-visible:ring-offset-[#0E1013]",
     "disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
-    VARIANT_CLASSES[resolvedVariant] || VARIANT_CLASSES.primary,
+    VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary,
     paddingClass,
     widthClass,
     className,
   ]
     .filter(Boolean)
     .join(" ");
+
+  const cursorAttrs = cursorLabel ? { "data-cursor-label": cursorLabel } : {};
 
   const content = loading ? (
     <>
@@ -72,7 +63,7 @@ export default function Button({
 
   if (href && !isDisabled) {
     return (
-      <Link href={href} className={baseClasses} {...rest}>
+      <Link href={href} className={baseClasses} {...cursorAttrs} {...rest}>
         {content}
       </Link>
     );
@@ -85,6 +76,7 @@ export default function Button({
       aria-busy={loading ? "true" : undefined}
       onClick={onClick}
       className={baseClasses}
+      {...cursorAttrs}
       {...rest}
     >
       {content}

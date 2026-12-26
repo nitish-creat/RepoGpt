@@ -4,3 +4,4 @@ export { default as Button } from "./Button";
 export { default as Container } from "./Container";
 export { default as Eyebrow } from "./Eyebrow";
 export { default as Stat } from "./Stat";
+export { default as TabularNumber } from "./TabularNumber";

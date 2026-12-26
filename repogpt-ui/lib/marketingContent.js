@@ -100,21 +100,22 @@ export const LINKS = {
 };
 
 export const NAV_LINKS = [
-  { label: "Features", href: "#chapters" },
-  { label: "Results", href: "#results" },
+  { label: "Features", href: "#story" },
+  { label: "Results", href: "#measured" },
   { label: "GitHub", href: LINKS.githubRepo, external: true },
 ];
 
 export const HERO_COPY = {
-  headlineBefore: "Ask your code and documents anything. Get answers you can ",
-  headlineAccent: "verify",
+  eyebrow: "Source-grounded code & document notebook",
+  headlineBefore: "Answers you can ",
+  headlineAccent: "inspect",
   headlineAfter: ".",
   subline:
     "RepoGPT turns GitHub repos and documents into a notebook you can chat with. Every answer cites the exact file, line or page.",
   audience:
-    "Built for developers, students and teams reading unfamiliar code and long documents.",
+    "For developers, students and teams reading unfamiliar code and long documents.",
   primaryCta: "Get started",
-  secondaryLink: "See how it works",
+  secondaryLink: "Watch the story",
   stats: [
     {
       value: REAL_NUMBERS.citationsVerified.formatted,
@@ -129,56 +130,104 @@ export const HERO_COPY = {
   ],
 };
 
-export const STORY_CHAPTERS = [
+export const STORY_SCENES = [
   {
     id: "bring-everything",
-    eyebrow: "01 · Multi-source notebooks",
-    headline: "Bring repos and documents together",
-    benefit: "Repos and documents in one notebook. Ask across all of them.",
+    step: "01",
+    headline: "Bring everything",
+    benefit:
+      "Type a repository URL and drop PDF or DOCX specs together. Every source indexes into one notebook.",
     statValue: REAL_NUMBERS.sparseClone.formatted,
-    statLabel: `${REAL_NUMBERS.sparseClone.beforeMb} MB repo cloned as ${REAL_NUMBERS.sparseClone.afterMb} MB`,
-    statCaption: "Tree-first sparse clone skips binaries and lockfiles",
+    statLabel: `${REAL_NUMBERS.sparseClone.beforeMb} MB repo sparse-cloned selectively`,
     measuredLocally: REAL_NUMBERS.sparseClone.measuredLocally,
+    highlightTarget: "nitish-creat/RepoGpt repo row",
   },
   {
-    id: "ask-verify",
-    eyebrow: "02 · Grounded answers",
-    headline: "Ask, then inspect the line",
-    benefit: "Every answer points to the exact file and line, or page.",
+    id: "ask",
+    step: "02",
+    headline: "Ask",
+    benefit:
+      "Ask across all enabled sources and follow streamed answers with inline file and page chips.",
     statValue: REAL_NUMBERS.retrievalHitAt3.formatted,
-    statLabel: `right file in top 3 (${REAL_NUMBERS.retrievalHitAt3.sampleSize} questions)`,
-    statCaption: "Server checks every citation against retrieved chunks",
+    statLabel: `right file in top 3 across ${REAL_NUMBERS.retrievalHitAt3.sampleSize} test questions`,
     measuredLocally: false,
+    highlightTarget: "Primary citation chip",
+  },
+  {
+    id: "verify",
+    step: "03",
+    headline: "Verify",
+    benefit:
+      "Click any citation chip to slide open the inspector drawer directly at the verified lines.",
+    statValue: REAL_NUMBERS.citationsVerified.formatted,
+    statLabel: `${REAL_NUMBERS.citationsVerified.totalChecked} citations verified, 0 fabricated`,
+    measuredLocally: false,
+    highlightTarget: "Verified lines 258-261",
   },
   {
     id: "mind-map",
-    eyebrow: "03 · Mind maps",
+    step: "04",
     headline: "See a document's shape",
-    benefit: "Understand a long document before you read it.",
-    statValue: REAL_NUMBERS.mindMapGeneration.formatted,
-    statLabel: `Mind map of a ${REAL_NUMBERS.mindMapGeneration.sources}-source notebook`,
-    statCaption: "Click any node to read its summary or highlight its source",
+    benefit:
+      "Generate a hierarchical mind map across your sources and isolate any branch while sibling nodes dim.",
+    statValue: `${REAL_NUMBERS.mindMapGeneration.durationSeconds} s`,
+    statLabel: `Mind map across ${REAL_NUMBERS.mindMapGeneration.sources} notebook sources`,
     measuredLocally: REAL_NUMBERS.mindMapGeneration.measuredLocally,
+    highlightTarget: "Retrieval & Grounding branch",
   },
   {
     id: "architecture",
-    eyebrow: "04 · Architecture diagram",
+    step: "05",
     headline: "See how a repo fits together",
-    benefit: "Know where to start in an unfamiliar codebase.",
+    benefit:
+      "Trace static imports by architectural layer and light up a single module's direct dependencies.",
     statValue: REAL_NUMBERS.architectureAnalysis.formatted,
-    statLabel: `${REAL_NUMBERS.architectureAnalysis.files} files parsed from real imports`,
-    statCaption: "Edges come from AST and static imports, not LLM guesses",
+    statLabel: `Parsed across ${REAL_NUMBERS.architectureAnalysis.files} repository files`,
     measuredLocally: REAL_NUMBERS.architectureAnalysis.measuredLocally,
+    highlightTarget: "query_pipeline.py dependency path",
+  },
+];
+
+export const MEASURED_HIGHLIGHTS = [
+  {
+    id: "verified",
+    target: REAL_NUMBERS.citationsVerified.value,
+    suffix: "%",
+    decimals: 1,
+    formatted: REAL_NUMBERS.citationsVerified.formatted,
+    label: "Citations verified verbatim",
+    meaning: `${REAL_NUMBERS.citationsVerified.totalChecked} emitted [source: ...] references checked; ${REAL_NUMBERS.citationsVerified.fabricatedPct.toFixed(1)}% fabricated.`,
+    tag: "eval set · 198 citations",
   },
   {
-    id: "never-blank",
-    eyebrow: "05 · Guided exploration",
-    headline: "Never face a blank chat",
-    benefit: "Start with the right questions. Keep what you learn.",
-    statValue: REAL_NUMBERS.e2eLatencyP50.formatted,
-    statLabel: `median answer (p95 ${REAL_NUMBERS.e2eLatencyP95.formatted})`,
-    statCaption: "Suggested prompts and saved briefings in one workspace",
-    measuredLocally: REAL_NUMBERS.e2eLatencyP50.measuredLocally,
+    id: "hit3",
+    target: REAL_NUMBERS.retrievalHitAt3.value,
+    suffix: "%",
+    decimals: 1,
+    formatted: REAL_NUMBERS.retrievalHitAt3.formatted,
+    label: "Right file in top 3 chunks",
+    meaning: "Target file or document appeared inside the top 3 retrieved pgvector chunks.",
+    tag: `eval set · n=${REAL_NUMBERS.retrievalHitAt3.sampleSize}`,
+  },
+  {
+    id: "retrieval-p50",
+    target: REAL_NUMBERS.retrievalLatencyP50.value,
+    suffix: " s",
+    decimals: 2,
+    formatted: REAL_NUMBERS.retrievalLatencyP50.formatted,
+    label: "Median retrieval latency",
+    meaning: "pgvector cosine search, source routing, and per-source diversity caps combined.",
+    tag: "measured locally",
+  },
+  {
+    id: "e2e-p50",
+    target: REAL_NUMBERS.e2eLatencyP50.value,
+    suffix: " s",
+    decimals: 1,
+    formatted: REAL_NUMBERS.e2eLatencyP50.formatted,
+    label: "Median end-to-end turn",
+    meaning: `Full question-to-verified-citation response (p95 ${REAL_NUMBERS.e2eLatencyP95.formatted}).`,
+    tag: "measured locally",
   },
 ];
 
@@ -186,18 +235,18 @@ export const EVAL_TABLE_ROWS = [
   {
     metric: "Citations verified",
     value: REAL_NUMBERS.citationsVerified.formatted,
-    scope: `${REAL_NUMBERS.citationsVerified.totalChecked} checked, ${REAL_NUMBERS.citationsVerified.fabricatedPct.toFixed(1)}% fabricated`,
+    scope: `${REAL_NUMBERS.citationsVerified.totalChecked} checked · 0.0% fabricated`,
     meaning:
-      "Share of emitted [source: ...] references found verbatim inside retrieved pgvector chunks.",
-    measuredLocally: false,
+      "Emitted [source: ...] references matched verbatim inside retrieved pgvector chunks.",
+    tag: "eval set",
   },
   {
     metric: "Retrieval hit@3",
     value: REAL_NUMBERS.retrievalHitAt3.formatted,
     scope: `n = ${REAL_NUMBERS.retrievalHitAt3.sampleSize} (100% on PDF docs)`,
     meaning:
-      "Questions where the expected file or document appeared in the top 3 retrieved chunks.",
-    measuredLocally: false,
+      "Questions where the expected file or document landed in the top 3 chunks.",
+    tag: `eval set n=${REAL_NUMBERS.retrievalHitAt3.sampleSize}`,
   },
   {
     metric: "Retrieval hit@1",
@@ -205,45 +254,45 @@ export const EVAL_TABLE_ROWS = [
     scope: `n = ${REAL_NUMBERS.retrievalHitAt1.sampleSize}`,
     meaning:
       "Questions where the very first ranked chunk came from the target file.",
-    measuredLocally: false,
+    tag: `eval set n=${REAL_NUMBERS.retrievalHitAt1.sampleSize}`,
   },
   {
     metric: "Mean Reciprocal Rank (MRR)",
     value: REAL_NUMBERS.retrievalMrr.formatted,
     scope: `n = ${REAL_NUMBERS.retrievalMrr.sampleSize}`,
     meaning:
-      "Average reciprocal rank of the first matching chunk (1.0 means always ranked #1).",
-    measuredLocally: false,
+      "Average reciprocal rank of the first relevant chunk across test queries.",
+    tag: `eval set n=${REAL_NUMBERS.retrievalMrr.sampleSize}`,
   },
   {
     metric: "Faithfulness (LLM-judged)",
     value: REAL_NUMBERS.faithfulness.formatted,
     scope: `${REAL_NUMBERS.faithfulness.judgedCount} judged (Gemini)`,
     meaning:
-      "Answers containing only claims directly supported by retrieved context snippets.",
-    measuredLocally: false,
+      "Answers whose claims stayed grounded in the retrieved source snippets.",
+    tag: "eval set",
   },
   {
     metric: "Correctness (LLM-judged)",
     value: REAL_NUMBERS.correctness.formatted,
     scope: `${REAL_NUMBERS.correctness.judgedCount} judged (Gemini)`,
     meaning:
-      "Answers rated factually complete against expected reference answers.",
-    measuredLocally: false,
+      "Answers judged factually complete against expected reference answers.",
+    tag: "eval set",
   },
   {
     metric: "Retrieval latency p50",
     value: REAL_NUMBERS.retrievalLatencyP50.formatted,
-    scope: "pgvector + heuristics",
-    meaning: "Median vector query and source-routing runtime.",
-    measuredLocally: REAL_NUMBERS.retrievalLatencyP50.measuredLocally,
+    scope: "pgvector + source routing",
+    meaning: "Median vector retrieval step before LLM generation.",
+    tag: "measured locally",
   },
   {
     metric: "End-to-end latency p50 / p95",
     value: `${REAL_NUMBERS.e2eLatencyP50.formatted} / ${REAL_NUMBERS.e2eLatencyP95.formatted}`,
     scope: "Retrieval + cloud Gemini",
-    meaning: "Full turn duration from question submit to verified response.",
-    measuredLocally: REAL_NUMBERS.e2eLatencyP50.measuredLocally,
+    meaning: "Full answer duration from prompt submission to verified response.",
+    tag: "measured locally",
   },
 ];
 
@@ -251,8 +300,8 @@ export const FOUNDER_NOTE = {
   eyebrow: "Built by",
   headline: "Built by Nitish, B.Tech CSE student",
   paragraphs: [
-    "Reading unfamiliar open-source repositories alongside multi-page specs meant constantly jumping between terminals, PDF tabs, and AI chats that made up file names.",
-    "RepoGPT started as an engineering project to keep both code and documents inside one notebook where every claim stays pinned to a real line number or page.",
+    "Reading unfamiliar open-source repositories alongside multi-page specs meant constantly jumping between terminals, PDF tabs, and AI chats that guessed file names.",
+    "RepoGPT started as an engineering project to keep code and documents inside one notebook where every claim stays pinned to a verifiable line or page.",
   ],
   tags: ["Open source", "FastAPI + Next.js", "PostgreSQL + pgvector"],
 };
@@ -286,39 +335,39 @@ export const SHIPPED_TIMELINE = [
 ];
 
 export const PRIVACY_NOTICE = {
-  headline: "A straight note on privacy and the Gemini free tier",
-  body: "Do not upload confidential, proprietary, or sensitive code and secrets. Prompts and retrieved snippets sent via the Google Gemini free tier may be used by Google to improve its products according to Google's API terms. Use public GitHub repos and non-confidential documents, or run Ollama locally when self-hosting.",
+  headline: "Privacy and the Gemini free tier",
+  body: "Prompts and retrieved snippets sent on the Google Gemini free tier may be used by Google to improve its products under Google's API terms. Do not upload confidential code, credentials, or private documents — use public GitHub repos or self-host with Ollama.",
 };
 
 export const FAQ_ITEMS = [
   {
     id: "faq-sources",
-    question: "What sources and file formats can I add to a notebook?",
+    question: "What sources and limits apply inside each notebook?",
     answer:
       "You can combine up to 15 sources per notebook: public https://github.com repositories and uploaded PDF, DOCX, TXT, or Markdown files up to 10 MB each.",
   },
   {
     id: "faq-quotas",
-    question: "What are the workspace and rate limits?",
+    question: "What daily workspace quotas are enforced?",
     answer:
-      "Accounts support up to 10 notebooks, 15 sources per notebook (60 total sources and 30,000 indexed chunks), plus free-tier quotas of 50 queries/day, 20 generated artifacts/day, and 20 AI requests/minute.",
+      "Each account allows up to 10 notebooks, 60 total sources, and 30,000 indexed chunks, alongside daily quotas of 50 chat queries, 20 generated artifacts, and 20 AI requests per minute.",
   },
   {
     id: "faq-cold-start",
     question: "Why does the very first load sometimes take ~30 to 60 seconds?",
     answer:
-      "The backend API runs on a free CPU Hugging Face Space that sleeps after inactivity. When it wakes up, the workspace automatically polls /health and refreshes once ready.",
+      "The backend API runs on free CPU hosting that sleeps after inactivity. During wake-up, the workspace polls /health and opens once ready.",
   },
   {
-    id: "faq-hallucinations",
-    question: "How does RepoGPT check citations?",
+    id: "faq-citations",
+    question: "How are citations checked on the server?",
     answer:
-      "Every citation tag emitted by the model is checked on the server against retrieved pgvector chunks and stored source files, separating verified matches from repo-present or unverified references.",
+      "Every [source: ...] bracket returned by the LLM is parsed and checked against retrieved pgvector chunks and stored source_files rows, separating verified matches from repo-present or unverified references.",
   },
   {
     id: "faq-delete",
     question: "How do I delete my notebooks and indexed data?",
     answer:
-      "You can remove individual sources or notebooks inside the workspace, or wipe all stored notebooks, files, chunks, chats, notes, artifacts, and usage records from Account & Data Rights inside /app.",
+      "You can remove individual sources or notebooks inside the workspace, or erase all notebooks, files, chunks, chats, notes, artifacts, and usage records from Account & Data Rights inside /app.",
   },
 ];

@@ -1,19 +1,14 @@
 import Link from "next/link";
 
-export default function BrandLogo({ href = "/", surface = "dark" }) {
-  const textColor = surface === "dark" ? "text-white" : "text-[#0A0A0A]";
-  const iconBox =
-    surface === "dark"
-      ? "bg-[#141414] border-[#262626] text-[#60A5FA]"
-      : "bg-white border-[#E5E2DC] text-[#2563EB]";
-
+export default function BrandLogo({ href = "/" }) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2.5 rounded-[6px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+      data-cursor-label="Open"
+      className="inline-flex items-center gap-2.5 rounded-[6px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
     >
       <span
-        className={`w-8 h-8 rounded-[6px] border flex items-center justify-center shrink-0 ${iconBox}`}
+        className="w-8 h-8 rounded-[6px] border border-white/15 bg-[#15181D] text-[#60A5FA] flex items-center justify-center shrink-0"
         aria-hidden="true"
       >
         <svg
@@ -33,7 +28,7 @@ export default function BrandLogo({ href = "/", surface = "dark" }) {
           <path d="M4 18h.01" />
         </svg>
       </span>
-      <span className={`font-semibold text-[18px] tracking-tight ${textColor}`}>
+      <span className="font-semibold text-[18px] tracking-tight text-white">
         RepoGPT
       </span>
     </Link>
