@@ -20,7 +20,12 @@ import NotFound from "@/app/not-found";
 import PrivacyPage from "@/app/privacy/page";
 import TermsPage from "@/app/terms/page";
 import Hero from "@/components/marketing/Hero";
+import HeroCodeField from "@/components/marketing/HeroCodeField";
+import HeroInspectPanel, {
+  getHeroPanelStaticMode,
+} from "@/components/marketing/HeroInspectPanel";
 import PinnedStory from "@/components/marketing/PinnedStory";
+import { HERO_PANEL_DATA } from "@/lib/heroPanelData";
 import {
   HERO_INSPECT_SNIPPETS,
   LOGIN_INSPECT_SNIPPET,
@@ -107,6 +112,21 @@ describe("UI3 Dark Scroll Story landing checks", () => {
     expect(totalLines).toBeGreaterThanOrEqual(25);
     expect(totalLines).toBeLessThanOrEqual(45);
     expect(LOGIN_INSPECT_SNIPPET.lines.length).toBeGreaterThanOrEqual(5);
+
+    // Also verify UI3b HeroInspectPanel source lines against disk
+    const panelPath = path.join(repoRoot, HERO_PANEL_DATA.source.path);
+    expect(fs.existsSync(panelPath)).toBe(true);
+    const panelDiskLines = fs
+      .readFileSync(panelPath, "utf-8")
+      .replace(/\r\n/g, "\n")
+      .split("\n");
+    HERO_PANEL_DATA.source.lines.forEach((lineText, idx) => {
+      const lineNo = HERO_PANEL_DATA.source.startLine + idx;
+      expect(
+        panelDiskLines[lineNo - 1],
+        `${HERO_PANEL_DATA.source.path}:${lineNo} mismatch`
+      ).toBe(lineText);
+    });
   });
 
   it("keeps marketing copy free of banned hype buzzwords and fake-trust phrases", () => {
@@ -118,7 +138,13 @@ describe("UI3 Dark Scroll Story landing checks", () => {
     expect(src).not.toMatch(FAKE_TRUST_WORDS);
   });
 
-  it("renders Hero with one H1, exactly one solid primary button, and marginalia stats", () => {
+  it("renders Hero with one H1, live inspect panel, one solid primary button, and stats outside code field", () => {
+    const codeFieldHtml = renderToStaticMarkup(React.createElement(HeroCodeField));
+    expect(codeFieldHtml).toContain('data-testid="hero-code-field"');
+    expect(codeFieldHtml).not.toContain("measured on our eval set");
+    expect(codeFieldHtml).not.toContain("citations verified");
+    expect(codeFieldHtml).not.toContain("right file in top 3");
+
     const html = renderToStaticMarkup(React.createElement(Hero));
     const h1s = html.match(/<h1\b/g) || [];
     expect(h1s).toHaveLength(1);
@@ -133,11 +159,33 @@ describe("UI3 Dark Scroll Story landing checks", () => {
     const primaryMatches = html.match(/bg-white text-\[#07080A\]/g) || [];
     expect(primaryMatches).toHaveLength(1);
 
-    // Marginalia metrics from REAL_NUMBERS
+    // Hero panel starts statically in verified state on SSR / reduced-motion and holds real Q&A + source
+    expect(html).toContain('data-testid="hero-inspect-panel"');
+    expect(html).toContain('data-panel-phase="verified"');
+    expect(html).toContain(HERO_PANEL_DATA.question);
+    expect(html).toContain(HERO_PANEL_DATA.citationTag);
+    expect(html).toContain("Citation verified");
+
+    // Stats live in hero-eval-stats container below panel, 99.5% blue + 88.6% white
+    expect(html).toContain('data-testid="hero-eval-stats"');
     expect(html).toContain("99");
     expect(html).toContain("5%");
     expect(html).toContain("88");
     expect(html).toContain("6%");
+    expect(html).toContain("measured on our eval set");
+
+    globalThis.window = {
+      matchMedia: (q) => ({ matches: q.includes("prefers-reduced-motion") }),
+    };
+    expect(getHeroPanelStaticMode()).toBe(true);
+    const reducedPanelHtml = renderToStaticMarkup(React.createElement(HeroInspectPanel));
+    expect(reducedPanelHtml).toContain('data-panel-phase="verified"');
+
+    globalThis.window = {
+      innerWidth: 1440,
+      matchMedia: (q) => ({ matches: q.includes("pointer: fine") }),
+    };
+    expect(getHeroPanelStaticMode()).toBe(false);
   });
 
   it("renders all 5 scenes statically stacked when SSR / reduced-motion is active", () => {
