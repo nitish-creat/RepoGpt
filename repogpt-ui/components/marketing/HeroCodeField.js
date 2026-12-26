@@ -51,8 +51,8 @@ export default function HeroCodeField({ interactiveTargetRef = null }) {
     }
 
     let rafId = null;
-    let nextX = 68;
-    let nextY = 46;
+    let nextX = 52;
+    let nextY = 22;
 
     const applyMask = () => {
       rafId = null;
@@ -71,7 +71,6 @@ export default function HeroCodeField({ interactiveTargetRef = null }) {
         rafId = requestAnimationFrame(applyMask);
       }
 
-      // Compute nearest code line under cursor by vertical slice without blocking foreground clicks
       const rowNodes = el.querySelectorAll("[data-inspect-line]");
       let closestId = DEFAULT_ACTIVE_ID;
       let bestDist = Infinity;
@@ -99,13 +98,14 @@ export default function HeroCodeField({ interactiveTargetRef = null }) {
   return (
     <div
       ref={containerRef}
+      data-testid="hero-code-field"
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden select-none"
-      style={{ "--mx": "68%", "--my": "46%" }}
+      style={{ "--mx": "54%", "--my": "24%" }}
     >
-      {/* Masked dim source-code field illuminated by cursor CSS spotlight */}
-      <div className="brand-code-spotlight absolute inset-0 flex justify-end pr-4 sm:pr-10 lg:pr-14 pt-20 pb-8">
-        <div className="brand-ambient-drift w-full max-w-[820px] font-brand-mono text-[12px] sm:text-[13px] leading-[1.8] tracking-[-0.01em] whitespace-pre">
+      {/* Dim source-code background illuminated around the pointer */}
+      <div className="brand-code-spotlight absolute inset-0 flex justify-center pt-16 pb-8 px-4 sm:px-10">
+        <div className="brand-ambient-drift w-full max-w-[1180px] font-brand-mono text-[12px] leading-[1.75] tracking-[-0.01em] whitespace-pre">
           {FLAT_HERO_INSPECT_LINES.map((entry) => {
             const isActive = entry.id === activeId;
             return (
@@ -114,12 +114,12 @@ export default function HeroCodeField({ interactiveTargetRef = null }) {
                 data-inspect-line={entry.id}
                 className={`flex items-center justify-between gap-4 px-3 rounded-[4px] transition-colors duration-150 ${
                   isActive
-                    ? "bg-[#2563EB]/20 text-white"
-                    : "text-[#A1A1AA]/75"
+                    ? "bg-[#2563EB]/18 text-[#F4F4F5]"
+                    : "text-[#A1A1AA]/55"
                 }`}
               >
                 <div className="flex items-center gap-4 min-w-0 overflow-hidden">
-                  <span className="w-8 shrink-0 text-right tabular-nums text-[#71717A]">
+                  <span className="w-8 shrink-0 text-right tabular-nums text-[#71717A]/80">
                     {entry.lineNumber}
                   </span>
                   <span className="truncate">{entry.text || " "}</span>
@@ -136,12 +136,19 @@ export default function HeroCodeField({ interactiveTargetRef = null }) {
         </div>
       </div>
 
-      {/* Subtle left scrim so foreground typography stays strictly AAA readable */}
+      {/* Deliberate scrim behind left text column and right panel zone so foreground stays crystal clear */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(90deg, #07080A 0%, rgba(7,8,10,0.94) 36%, rgba(7,8,10,0.58) 68%, rgba(7,8,10,0.45) 100%)",
+            "linear-gradient(90deg, #07080A 0%, rgba(7,8,10,0.94) 38%, rgba(7,8,10,0.52) 50%, rgba(7,8,10,0.90) 68%, rgba(7,8,10,0.94) 100%)",
+        }}
+      />
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(7,8,10,0.75) 0%, rgba(7,8,10,0.12) 22%, rgba(7,8,10,0.22) 78%, #07080A 100%)",
         }}
       />
     </div>
