@@ -1,56 +1,132 @@
-import { Button, Container, Stat } from "@/components/brand";
+"use client";
+
+import { useEffect, useRef } from "react";
+import { Button, Container, Eyebrow, TabularNumber } from "@/components/brand";
+import { getMotionCapabilities, registerGsap } from "@/lib/gsapSetup";
 import { HERO_COPY } from "@/lib/marketingContent";
-import HeroVisual from "./HeroVisual";
+import HeroCodeField from "./HeroCodeField";
+import MagneticCta from "./MagneticCta";
 
 export default function Hero() {
+  const sectionRef = useRef(null);
+  const headlineLine1Ref = useRef(null);
+  const headlineLine2Ref = useRef(null);
+  const subRef = useRef(null);
+  const actionsRef = useRef(null);
+  const marginaliaRef = useRef(null);
+
+  useEffect(() => {
+    const { reduced } = getMotionCapabilities();
+    if (reduced) return undefined;
+
+    const { gsap } = registerGsap();
+    const ctx = gsap.context(() => {
+      const targets = [
+        headlineLine1Ref.current,
+        headlineLine2Ref.current,
+        subRef.current,
+        actionsRef.current,
+        marginaliaRef.current,
+      ].filter(Boolean);
+
+      gsap.from(targets, {
+        y: 26,
+        opacity: 0,
+        duration: 0.72,
+        stagger: 0.08,
+        ease: "power3.out",
+        clearProps: "transform,opacity",
+      });
+    }, sectionRef);
+
+    return () => ctx.revert();
+  }, []);
+
   return (
-    <section className="bg-[#0A0A0A] text-white border-b border-[#262626] pt-12 pb-16 sm:pt-20 sm:pb-24 overflow-hidden">
-      <Container>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
-          {/* Left column: clear rank order */}
-          <div className="lg:col-span-7 space-y-6">
-            <h1 className="brand-type-72 text-white max-w-[16ch]">
-              {HERO_COPY.headlineBefore}
-              <span className="brand-serif-italic font-normal text-[#60A5FA]">
-                {HERO_COPY.headlineAccent}
+    <section
+      ref={sectionRef}
+      className="relative min-h-[100dvh] bg-[#07080A] text-white border-b border-white/[0.10] flex items-center pt-24 pb-16 overflow-hidden"
+    >
+      {/* Dim real-source code field + cursor CSS spotlight */}
+      <HeroCodeField interactiveTargetRef={sectionRef} />
+
+      <Container className="relative z-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-end">
+          {/* Foreground copy hierarchy: Headline #1 -> Sentence -> Solid white CTA */}
+          <div className="lg:col-span-8 space-y-6">
+            <Eyebrow tone="accent">{HERO_COPY.eyebrow}</Eyebrow>
+
+            <h1
+              aria-label={`${HERO_COPY.headlineBefore}${HERO_COPY.headlineAccent}${HERO_COPY.headlineAfter}`}
+              className="brand-type-72 text-white max-w-[14ch]"
+            >
+              <span className="block overflow-hidden" aria-hidden="true">
+                <span ref={headlineLine1Ref} className="block">
+                  {HERO_COPY.headlineBefore.trim()}
+                </span>
               </span>
-              {HERO_COPY.headlineAfter}
+              <span className="block overflow-hidden" aria-hidden="true">
+                <span ref={headlineLine2Ref} className="block">
+                  <span className="brand-serif-italic font-normal text-[#60A5FA]">
+                    {HERO_COPY.headlineAccent}
+                  </span>
+                  {HERO_COPY.headlineAfter}
+                </span>
+              </span>
             </h1>
 
-            <p className="brand-type-20 text-[#D4D4D8] max-w-[54ch]">
-              {HERO_COPY.subline}
-            </p>
+            <div ref={subRef} className="space-y-3 max-w-[56ch]">
+              <p className="brand-type-20 text-[#F4F4F5]">{HERO_COPY.subline}</p>
+              <p className="brand-type-13 text-[#A1A1AA]">{HERO_COPY.audience}</p>
+            </div>
 
-            <p className="brand-type-13 text-[#A1A1AA] max-w-[60ch]">
-              {HERO_COPY.audience}
-            </p>
-
-            <div className="pt-2 flex flex-wrap items-center gap-4">
-              <Button variant="primary" surface="dark" href="/app">
-                {HERO_COPY.primaryCta}
-              </Button>
-              <Button variant="text-link" surface="dark" href="#chapters">
+            <div
+              ref={actionsRef}
+              className="pt-2 flex flex-wrap items-center gap-4"
+            >
+              <MagneticCta>
+                <Button
+                  variant="primary"
+                  surface="dark"
+                  href="/app"
+                  cursorLabel="Open"
+                  className="w-full sm:w-auto"
+                >
+                  {HERO_COPY.primaryCta}
+                </Button>
+              </MagneticCta>
+              <Button
+                variant="text-link"
+                surface="dark"
+                href="#story"
+                cursorLabel="Inspect"
+              >
                 {HERO_COPY.secondaryLink}
               </Button>
             </div>
+          </div>
 
-            <div className="pt-6 border-t border-[#262626] grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-[540px]">
-              {HERO_COPY.stats.map((s) => (
-                <Stat
-                  key={s.label}
-                  surface="dark"
+          {/* Right edge mono marginalia (not cards) */}
+          <aside
+            ref={marginaliaRef}
+            aria-label="Evaluation benchmarks"
+            className="lg:col-span-4 lg:pb-2 flex flex-col sm:flex-row lg:flex-col gap-6 lg:items-end lg:text-right border-l border-white/[0.12] pl-5 lg:border-l-0 lg:border-r lg:pr-5 lg:pl-0"
+          >
+            {HERO_COPY.stats.map((s) => (
+              <div key={s.label} className="space-y-0.5">
+                <TabularNumber
                   value={s.value}
-                  label={s.label}
-                  caption={s.caption}
+                  className="brand-type-32 font-semibold text-[#60A5FA] block"
                 />
-              ))}
-            </div>
-          </div>
-
-          {/* Right column: notebook-bot mascot + 1 glow + 3 dimmer floating sample cards */}
-          <div className="lg:col-span-5">
-            <HeroVisual />
-          </div>
+                <p className="font-brand-mono brand-type-13 text-[#F4F4F5]">
+                  {s.label}
+                </p>
+              </div>
+            ))}
+            <p className="font-brand-mono text-[12px] text-[#71717A]">
+              measured on our eval set
+            </p>
+          </aside>
         </div>
       </Container>
     </section>
