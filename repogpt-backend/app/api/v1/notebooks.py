@@ -10,7 +10,7 @@ from app.db.repositories import (
     create_notebook,
     delete_notebook,
     get_notebook,
-    list_notebooks,
+    list_notebooks_with_stats,
     update_notebook,
 )
 from app.db.session import get_db
@@ -25,7 +25,7 @@ def list_user_notebooks(
     current_user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return list_notebooks(db, current_user.id)
+    return list_notebooks_with_stats(db, current_user.id)
 
 
 @router.post("", response_model=NotebookResponse, status_code=status.HTTP_201_CREATED)

@@ -6,16 +6,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UserUsage(BaseModel):
+    notebooks: int = 0
     sources: int
     chunks: int
+    queries_today: int = 0
     artifacts_today: int = 0
 
 
 class UserLimits(BaseModel):
+    max_notebooks_per_user: int = 10
     max_sources_per_notebook: int
     max_sources_per_user: int
     max_chunks_per_user: int
     max_active_jobs_per_user: int
+    max_queries_per_day: int = 50
     max_artifacts_per_day: int = 20
 
 
@@ -58,6 +62,26 @@ class NotebookUpdate(BaseModel):
         return cleaned
 
 
+class MindMapPreviewNode(BaseModel):
+    id: str
+    label: str
+    parent: Optional[str] = None
+
+
+class NotebookStats(BaseModel):
+    source_count: int = 0
+    repo_count: int = 0
+    document_count: int = 0
+    doc_formats: dict[str, int] = Field(default_factory=dict)
+    chunk_count: int = 0
+    active_jobs: int = 0
+    failed_sources: int = 0
+    last_activity_at: Optional[datetime] = None
+    overview_status: Literal["none", "ready", "stale"] = "none"
+    overview_snippet: Optional[str] = None
+    mindmap_preview: Optional[list[MindMapPreviewNode]] = None
+
+
 class NotebookResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -67,6 +91,7 @@ class NotebookResponse(BaseModel):
     description: Optional[str]
     created_at: datetime
     updated_at: datetime
+    stats: NotebookStats = Field(default_factory=NotebookStats)
 
 
 class SourceUpdate(BaseModel):

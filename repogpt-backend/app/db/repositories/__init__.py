@@ -12,6 +12,7 @@ from app.db.repositories.notebooks import (
     delete_notebook,
     get_notebook,
     list_notebooks,
+    list_notebooks_with_stats,
     update_notebook,
 )
 from app.db.repositories.notes import InvalidOriginMessageError, create_note, delete_note, list_notes
@@ -65,6 +66,7 @@ __all__ = [
     "list_active_sources",
     "list_messages",
     "list_notebooks",
+    "list_notebooks_with_stats",
     "list_notes",
     "list_sources",
     "mark_artifact_failed",

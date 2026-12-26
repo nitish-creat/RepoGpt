@@ -375,7 +375,13 @@ def test_ingest_limits_duplicate_active_job_and_repo_size_caps(v1_ingest_env, sa
         # User B is unaffected by User A's quota
         v1_ingest_env["set_user"](v1_ingest_env["user_b"])
         nb_user_b = uuid.UUID(c.post("/api/v1/notebooks", json={"title": "User B NB"}).json()["id"])
-        assert c.get("/api/v1/me").json()["usage"] == {"sources": 0, "chunks": 0, "artifacts_today": 0}
+        assert c.get("/api/v1/me").json()["usage"] == {
+            "notebooks": 1,
+            "sources": 0,
+            "chunks": 0,
+            "queries_today": 0,
+            "artifacts_today": 0,
+        }
         b_ok = c.post(
             f"/api/v1/notebooks/{nb_user_b}/sources/repo",
             json={"github_url": "https://github.com/org/user-b-ok"},
