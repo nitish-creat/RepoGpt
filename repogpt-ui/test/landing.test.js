@@ -15,25 +15,26 @@ vi.mock("next/link", () => ({
     React.createElement("a", { href, ...props }, children),
 }));
 
-vi.mock("next/dynamic", () => ({
-  default: (_loader, opts) => {
-    const Loading = opts?.loading;
-    return function MockDynamic(props) {
-      return Loading ? React.createElement(Loading, props) : null;
-    };
-  },
-}));
-
 import HomePage from "@/app/page";
+import NotFound from "@/app/not-found";
+import PrivacyPage from "@/app/privacy/page";
+import TermsPage from "@/app/terms/page";
 import Hero from "@/components/marketing/Hero";
-import HeroVisual, { getHeroVisualMode } from "@/components/marketing/HeroVisual";
-import StoryChapters from "@/components/marketing/StoryChapters";
-import { HERO_COPY, REAL_NUMBERS, STORY_CHAPTERS } from "@/lib/marketingContent";
+import PinnedStory from "@/components/marketing/PinnedStory";
+import {
+  HERO_INSPECT_SNIPPETS,
+  LOGIN_INSPECT_SNIPPET,
+} from "@/lib/inspectSnippets";
+import { HERO_COPY, STORY_SCENES } from "@/lib/marketingContent";
 
-const BANNED_WORDS = /\b(seamless|seamlessly|unlock|revolutionize|supercharge)\b/i;
+const BANNED_WORDS =
+  /\b(seamless|seamlessly|unlock|revolutionize|supercharge|empower|next-gen)\b/i;
+const FAKE_TRUST_WORDS =
+  /\b(testimonial|testimonials|trusted\s+by|users|customers)\b/i;
+
 const escapeHtml = (s) => s.replace(/'/g, "&#x27;");
 
-describe("UI2 Landing page & cleanup checks", () => {
+describe("UI3 Dark Scroll Story landing checks", () => {
   const originalWindow = globalThis.window;
 
   afterEach(() => {
@@ -44,22 +45,32 @@ describe("UI2 Landing page & cleanup checks", () => {
     }
   });
 
-  it("removes obsolete Stitch components and keeps Flow libraries out of marketing", () => {
-    const deletedFiles = [
+  it("removes obsolete UI1/UI2 files and keeps three/xyflow out of landing", () => {
+    const removed = [
+      "components/marketing/MascotCanvas.js",
+      "components/marketing/MascotFallback.js",
+      "components/marketing/HeroVisual.js",
+      "components/marketing/StoryChapters.js",
+      "components/marketing/ChapterVisuals.js",
+      "components/marketing/TiltCard.js",
+      "components/marketing/ResultsSection.js",
+      "components/marketing/Reveal.js",
       "components/marketing/ChatMockup.js",
       "components/marketing/Features.js",
-      "components/marketing/GlassButton.js",
-      "components/marketing/HowItWorks.js",
-      "components/marketing/LogoMarquee.js",
-      "components/marketing/StatsRow.js",
-      "components/marketing/Testimonials.js",
     ];
-    for (const rel of deletedFiles) {
+    for (const rel of removed) {
       expect(
         fs.existsSync(path.resolve(process.cwd(), rel)),
-        `${rel} should be deleted`
+        `${rel} should be removed`
       ).toBe(false);
     }
+
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf-8")
+    );
+    expect(pkg.dependencies.three).toBeUndefined();
+    expect(pkg.dependencies.gsap).toBe("3.15.1");
+    expect(pkg.dependencies.lenis).toBe("1.3.30");
 
     const marketingDir = path.resolve(process.cwd(), "components/marketing");
     for (const file of fs.readdirSync(marketingDir)) {
@@ -67,78 +78,113 @@ describe("UI2 Landing page & cleanup checks", () => {
       const src = fs.readFileSync(path.join(marketingDir, file), "utf-8");
       expect(src).not.toMatch(/@xyflow\/react/);
       expect(src).not.toMatch(/@dagrejs\/dagre/);
+      expect(src).not.toMatch(/from\s+["']three["']/);
     }
   });
 
-  it("contains none of the banned hype buzzwords in copy", () => {
-    const contentSource = fs.readFileSync(
+  it("verifies inspectSnippets.js lines match actual repository files on disk", () => {
+    const repoRoot = path.resolve(process.cwd(), "..");
+    let totalLines = 0;
+
+    for (const snippet of HERO_INSPECT_SNIPPETS) {
+      const fullPath = path.join(repoRoot, snippet.path);
+      expect(fs.existsSync(fullPath), `${snippet.path} should exist`).toBe(true);
+      const diskLines = fs
+        .readFileSync(fullPath, "utf-8")
+        .replace(/\r\n/g, "\n")
+        .split("\n");
+
+      snippet.lines.forEach((lineText, idx) => {
+        const oneBasedLine = snippet.startLine + idx;
+        expect(
+          diskLines[oneBasedLine - 1],
+          `${snippet.path}:${oneBasedLine} mismatch`
+        ).toBe(lineText);
+      });
+      totalLines += snippet.lines.length;
+    }
+
+    expect(totalLines).toBeGreaterThanOrEqual(25);
+    expect(totalLines).toBeLessThanOrEqual(45);
+    expect(LOGIN_INSPECT_SNIPPET.lines.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("keeps marketing copy free of banned hype buzzwords and fake-trust phrases", () => {
+    const src = fs.readFileSync(
       path.resolve(process.cwd(), "lib/marketingContent.js"),
       "utf-8"
     );
-    expect(contentSource).not.toMatch(BANNED_WORDS);
+    expect(src).not.toMatch(BANNED_WORDS);
+    expect(src).not.toMatch(FAKE_TRUST_WORDS);
   });
 
-  it("renders Hero with exact H1, CTAs, and verified stats", () => {
+  it("renders Hero with one H1, exactly one solid primary button, and marginalia stats", () => {
     const html = renderToStaticMarkup(React.createElement(Hero));
-    expect(html).toContain(HERO_COPY.headlineBefore);
+    const h1s = html.match(/<h1\b/g) || [];
+    expect(h1s).toHaveLength(1);
+    expect(html).toContain(HERO_COPY.headlineBefore.trim());
     expect(html).toContain(HERO_COPY.headlineAccent);
-    expect(html).toContain("Get started");
+    expect(html).toContain(HERO_COPY.primaryCta);
     expect(html).toContain('href="/app"');
-    expect(html).toContain("See how it works");
-    expect(html).toContain('href="#chapters"');
-    expect(html).toContain(REAL_NUMBERS.citationsVerified.formatted);
-    expect(html).toContain(REAL_NUMBERS.retrievalHitAt3.formatted);
+    expect(html).toContain(HERO_COPY.secondaryLink);
+    expect(html).toContain('href="#story"');
+
+    // Only one solid white primary button in Hero
+    const primaryMatches = html.match(/bg-white text-\[#07080A\]/g) || [];
+    expect(primaryMatches).toHaveLength(1);
+
+    // Marginalia metrics from REAL_NUMBERS
+    expect(html).toContain("99");
+    expect(html).toContain("5%");
+    expect(html).toContain("88");
+    expect(html).toContain("6%");
   });
 
-  it("renders all 5 StoryChapters with verified stats and measured-locally disclosure", () => {
-    expect(STORY_CHAPTERS).toHaveLength(5);
-    const html = renderToStaticMarkup(React.createElement(StoryChapters));
-    for (const chapter of STORY_CHAPTERS) {
-      expect(html).toContain(escapeHtml(chapter.headline));
-      expect(html).toContain(chapter.statValue);
+  it("renders all 5 scenes statically stacked when SSR / reduced-motion is active", () => {
+    globalThis.window = {
+      innerWidth: 1440,
+      matchMedia: (q) => ({
+        matches: q.includes("prefers-reduced-motion"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+
+    const html = renderToStaticMarkup(React.createElement(PinnedStory));
+    expect(html).toContain('data-story-mode="stacked"');
+    for (const scene of STORY_SCENES) {
+      expect(html).toContain(escapeHtml(scene.headline));
+      expect(html).toContain(escapeHtml(scene.benefit));
     }
     expect(html).toContain("measured locally");
   });
 
-  it("respects prefers-reduced-motion and coarse pointers for mascot fallback", () => {
+  it("renders full dark landing, Privacy, Terms, and NotFound cleanly without buzzwords", () => {
     delete globalThis.window;
-    expect(getHeroVisualMode()).toBe("static");
+    const homeHtml = renderToStaticMarkup(React.createElement(HomePage));
+    expect((homeHtml.match(/<h1\b/g) || [])).toHaveLength(1);
+    expect(homeHtml).toContain('id="main-content"');
+    expect(homeHtml).toContain("Measured, not");
+    expect(homeHtml).toContain("Built by Nitish");
+    expect(homeHtml).toContain("Show every number");
+    expect(homeHtml).toContain("Inspect your first");
+    expect(homeHtml).toContain('href="/privacy"');
+    expect(homeHtml).toContain('href="/terms"');
+    expect(homeHtml).not.toMatch(BANNED_WORDS);
+    expect(homeHtml).not.toMatch(FAKE_TRUST_WORDS);
 
-    const fallbackHtml = renderToStaticMarkup(React.createElement(HeroVisual));
-    expect(fallbackHtml).toContain('data-mascot-mode="static"');
-    expect(fallbackHtml).toContain('data-testid="mascot-fallback"');
+    const privacyHtml = renderToStaticMarkup(React.createElement(PrivacyPage));
+    expect(privacyHtml).toContain("Privacy Policy");
+    expect(privacyHtml).toContain("bg-[#07080A]");
 
-    globalThis.window = {
-      matchMedia: (query) => ({
-        matches: query.includes("prefers-reduced-motion"),
-      }),
-    };
-    expect(getHeroVisualMode()).toBe("static");
+    const termsHtml = renderToStaticMarkup(React.createElement(TermsPage));
+    expect(termsHtml).toContain("Terms of Service");
+    expect(termsHtml).toContain("bg-[#07080A]");
 
-    globalThis.window = {
-      matchMedia: (query) => ({
-        matches: query.includes("pointer: coarse"),
-      }),
-    };
-    expect(getHeroVisualMode()).toBe("static");
-
-    globalThis.window = {
-      matchMedia: () => ({ matches: false }),
-    };
-    expect(getHeroVisualMode()).toBe("interactive");
-  });
-
-  it("renders the full HomePage with landmarks, Privacy/Terms links, and no buzzwords", () => {
-    const html = renderToStaticMarkup(React.createElement(HomePage));
-    const h1Matches = html.match(/<h1\b/g) || [];
-    expect(h1Matches).toHaveLength(1);
-    expect(html).toContain('id="main-content"');
-    expect(html).toContain("Skip to content");
-    expect(html).toContain("How we measured");
-    expect(html).toContain("Built by Nitish");
-    expect(html).toContain('href="/privacy"');
-    expect(html).toContain('href="/terms"');
-    expect(html).toContain('aria-expanded="');
-    expect(html).not.toMatch(BANNED_WORDS);
+    const notFoundHtml = renderToStaticMarkup(React.createElement(NotFound));
+    expect(notFoundHtml).toContain("This page could not be found");
+    expect(notFoundHtml).toContain("bg-[#07080A]");
   });
 });

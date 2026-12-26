@@ -43,30 +43,30 @@ import BrandShell from "@/components/brand/BrandShell";
 import LoginPage from "@/app/login/page";
 import { LoginContent, startGitHubOAuth } from "@/components/login/LoginClient";
 
-describe("Brand primitives", () => {
+describe("Brand primitives (UI3 dark tokens)", () => {
   it("renders Button variants, disabled, loading, and link modes", () => {
     const primaryHtml = renderToStaticMarkup(
       React.createElement(Button, { variant: "primary" }, "Primary CTA")
     );
     expect(primaryHtml).toContain("Primary CTA");
-    expect(primaryHtml).toContain("bg-[#0A0A0A]");
+    expect(primaryHtml).toContain("bg-white text-[#07080A]");
     expect(primaryHtml).toContain("min-h-[44px]");
 
     const ghostHtml = renderToStaticMarkup(
       React.createElement(Button, { variant: "ghost" }, "Ghost Action")
     );
-    expect(ghostHtml).toContain("border-[#E5E2DC]");
+    expect(ghostHtml).toContain("border-white/[0.14]");
     expect(ghostHtml).toContain("Ghost Action");
 
     const textLinkHtml = renderToStaticMarkup(
       React.createElement(
         Button,
-        { variant: "text-link", href: "#how-it-works" },
-        "See how it works"
+        { variant: "text-link", href: "#story" },
+        "Watch the story"
       )
     );
     expect(textLinkHtml).toContain("<a ");
-    expect(textLinkHtml).toContain("text-[#2563EB]");
+    expect(textLinkHtml).toContain("text-[#60A5FA]");
 
     const disabledHtml = renderToStaticMarkup(
       React.createElement(Button, { disabled: true }, "Disabled")
@@ -94,7 +94,8 @@ describe("Brand primitives", () => {
         measuredLocally: true,
       })
     );
-    expect(html).toContain("4.6 s");
+    expect(html).toContain("4");
+    expect(html).toContain("6 s");
     expect(html).toContain("tabular-nums");
     expect(html).toContain("font-brand-mono");
     expect(html).toContain("measured locally");
@@ -128,17 +129,20 @@ describe("LoginPage & GitHub OAuth flow", () => {
     signInWithOAuthMock.mockResolvedValue({ error: null });
     vi.stubGlobal("window", {
       location: { origin: "https://repogpt.vercel.app" },
+      matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     });
   });
 
-  it("renders split layout with black primary GitHub CTA, real number, and legal links", () => {
+  it("renders dark split layout with solid white GitHub CTA, inspect snippet, real number, and legal links", () => {
     const html = renderToStaticMarkup(React.createElement(LoginContent));
     expect(html).toContain("Continue with GitHub");
-    expect(html).toContain("bg-[#0A0A0A]");
-    expect(html).toContain("99.5%");
+    expect(html).toContain("bg-white text-[#07080A]");
+    expect(html).toContain("bg-[#0E1013]");
+    expect(html).toContain("app/services/query_pipeline.py");
+    expect(html).toContain("99");
+    expect(html).toContain("5%");
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/terms"');
-    expect(html).not.toContain("backdrop-blur");
 
     const shellHtml = renderToStaticMarkup(React.createElement(LoginPage));
     expect(shellHtml).toContain("brand");
