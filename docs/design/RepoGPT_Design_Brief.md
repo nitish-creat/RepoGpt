@@ -72,3 +72,9 @@ Split layout: left black panel (logo, 3 plain benefit lines, one real number); r
 - RepoGpt architecture analysis: 138 files, 19 modules, 30 links, 8 s. Mind map 6.5 s.
 Time numbers carry the label "measured locally" until re-measured on production hardware.
 No user counts until real. Later, only aggregate counts from the database or quotes with explicit permission.
+
+## 10. UI3 v2 decisions (Dark-only "Inspect" concept)
+- **Dark-only brand surface:** Dropped the warm-white light sections and 3D mascot. Every public brand route (`/`, `/login`, `/privacy`, `/terms`, error/404) stays strictly inside the dark hierarchy (`#07080A` canvas, `#0E1013` surface-1, `#15181D` surface-2, `#1C2027` surface-3) with clear step contrast and crisp `rgba(255,255,255,0.10)` / `0.18` borders.
+- **Color discipline:** Black/surface dark + white + blue (`#2563EB` core, `#60A5FA` text/glow on dark, `rgba(37,99,235,0.14)` tint) only. Solid white CTA is reserved strictly for one primary button per viewport; blue marks only key metrics, links, focus, and the active inspected element.
+- **Scroll & inspect concept:** Hero features real source lines from this repo (`lib/inspectSnippets.js`, line-parity tested) revealed through a CSS custom-property spotlight (`--mx`, `--my`) plus a 5-scene pinned dark product walkthrough built with GSAP + ScrollTrigger + Lenis and custom SVG mockups (zero `@xyflow/react` or `three`).
+- **Motion discipline & accessibility:** One subtle ambient interaction only on the hero; scroll-driven transitions ease cleanly (`cubic-bezier(0.16, 1, 0.3, 1)`), pause off-screen or when tab is hidden, disable custom cursor/magnetic/pinning under `prefers-reduced-motion: reduce` and touch pointers, and keep every scene's copy mounted cleanly in the DOM.
