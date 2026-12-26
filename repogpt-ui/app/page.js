@@ -1,94 +1,61 @@
+import { BrandShell } from "@/components/brand";
 import Navbar from "@/components/marketing/Navbar";
 import Hero from "@/components/marketing/Hero";
-import ChatMockup from "@/components/marketing/ChatMockup";
-import LogoMarquee from "@/components/marketing/LogoMarquee";
-import StatsRow from "@/components/marketing/StatsRow";
-import Features from "@/components/marketing/Features";
-import HowItWorks from "@/components/marketing/HowItWorks";
-import Testimonials from "@/components/marketing/Testimonials";
+import StoryChapters from "@/components/marketing/StoryChapters";
+import ResultsSection from "@/components/marketing/ResultsSection";
+import BuiltBySection from "@/components/marketing/BuiltBySection";
 import Faq from "@/components/marketing/Faq";
 import FinalCta from "@/components/marketing/FinalCta";
 import Footer from "@/components/marketing/Footer";
 
 export const metadata = {
-  title: "RepoGPT — Talk to your codebase | AST-grounded Code Intelligence",
+  title: {
+    absolute: "RepoGPT — Ask your code and documents anything",
+  },
   description:
-    "Chat with any GitHub repository or architectural spec. Receive deterministic, AST-verified answers with exact line citations and multi-format document analysis.",
-  keywords: [
-    "RepoGPT",
-    "codebase chat",
-    "AST code intelligence",
-    "document analyzer",
-    "code search",
-    "developer tools",
-  ],
-  authors: [{ name: "RepoGPT Team" }],
-  creator: "RepoGPT",
-  publisher: "RepoGPT",
+    "Chat with GitHub repos, PDFs, DOCX, Markdown, and text in one notebook. Every answer cites a verified line, file, or page.",
   openGraph: {
-    title: "RepoGPT — Talk to your codebase",
+    title: "RepoGPT — Ask your code and documents anything",
     description:
-      "Deterministic codebase intelligence. Grounded in AST syntax, interactive symbol graphs, and document analysis.",
-    url: "https://repogpt.dev",
+      "Chat with GitHub repos, PDFs, DOCX, Markdown, and text in one notebook. Every answer cites a verified line, file, or page.",
+    url: "/",
     siteName: "RepoGPT",
     locale: "en_US",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "RepoGPT — Talk to your codebase",
+    title: "RepoGPT — Ask your code and documents anything",
     description:
-      "Deterministic codebase intelligence. Grounded in AST syntax, interactive symbol graphs, and document analysis.",
+      "Chat with GitHub repos, PDFs, DOCX, Markdown, and text in one notebook. Every answer cites a verified line, file, or page.",
   },
   alternates: {
     canonical: "/",
   },
 };
 
-export default function MarketingPage() {
+export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#07070D] text-[#dfe2f3] selection:bg-primary/30 selection:text-white relative overflow-hidden">
-      {/* Background radial gradient mesh */}
-      <div
-        className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(120,90,255,0.15),rgba(255,255,255,0))]"
-        aria-hidden="true"
-      />
+    <BrandShell>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-[10px] focus:bg-[#3B82F6] focus:text-white focus:text-[14px] focus:font-medium focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        Skip to content
+      </a>
 
-      {/* Global Header / Navigation */}
       <Navbar />
 
-      {/* Main Content Sections */}
-      <main id="main-content" className="relative z-10 flex flex-col">
-        {/* 1. Hero */}
+      <main id="main-content">
         <Hero />
-
-        {/* 2. Interactive Chat Mockup with AST Line Citations */}
-        <ChatMockup />
-
-        {/* 3. Social Proof Logo Marquee */}
-        <LogoMarquee />
-
-        {/* 4. Real-time Animated Metric Stats */}
-        <StatsRow />
-
-        {/* 5. 6 Bento Feature Cards */}
-        <Features />
-
-        {/* 6. 3-Step Workflow Pipeline */}
-        <HowItWorks />
-
-        {/* 7. Engineering Testimonials */}
-        <Testimonials />
-
-        {/* 9. Accessible FAQ Accordion */}
+        <StoryChapters />
+        <ResultsSection />
+        <BuiltBySection />
         <Faq />
-
-        {/* 10. High-Impact Final Conversion Call-to-Action */}
         <FinalCta />
       </main>
 
-      {/* Global Footer */}
       <Footer />
-    </div>
+    </BrandShell>
   );
 }

@@ -48,7 +48,7 @@ export default function Reveal({
   return (
     <div
       ref={ref}
-      className={className}
+      className={`motion-reduce:!opacity-100 motion-reduce:!transform-none ${className}`.trim()}
       style={{
         opacity: isVisible ? 1 : 0,
         transform: isVisible ? "translateY(0)" : `translateY(${yOffset}px)`,
