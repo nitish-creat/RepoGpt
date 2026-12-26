@@ -1,11 +1,15 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { BrandLogo, Button, Eyebrow, Stat } from "@/components/brand";
+import InspectCursor from "@/components/marketing/InspectCursor";
+import MagneticCta from "@/components/marketing/MagneticCta";
 import { sanitizeRedirectPath } from "@/lib/authRedirect";
+import { getMotionCapabilities } from "@/lib/gsapSetup";
+import { LOGIN_INSPECT_SNIPPET } from "@/lib/inspectSnippets";
 import { REAL_NUMBERS } from "@/lib/marketingContent";
 import { createClient } from "@/lib/supabase/client";
 
@@ -19,12 +23,6 @@ export const LOGIN_ERROR_MESSAGES = {
   auth_not_configured:
     "Authentication is not configured yet in this environment. Check your Supabase environment variables.",
 };
-
-const BENEFITS = [
-  "Repos and PDF, DOCX, TXT or Markdown specs inside one notebook.",
-  "Every answer cites exact repository lines or document pages.",
-  "Architecture diagrams and mind maps generated from your sources.",
-];
 
 export async function startGitHubOAuth({ nextPath = "/app", onError } = {}) {
   const safeNext = sanitizeRedirectPath(nextPath, "/app");
@@ -72,8 +70,11 @@ export function LoginContent({
     "/app"
   );
 
+  const leftPanelRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [activeLineIdx, setActiveLineIdx] = useState(0);
+
   const urlErrorMessage = errorCode
     ? LOGIN_ERROR_MESSAGES[errorCode] || "Sign-in failed. Please try again."
     : "";
@@ -95,6 +96,39 @@ export function LoginContent({
       active = false;
     };
   }, [router, safeNext]);
+
+  // Calm spotlight & slow citation highlight cycle on desktop when tab visible
+  useEffect(() => {
+    const panel = leftPanelRef.current;
+    if (!panel) return undefined;
+
+    const { reduced, finePointer } = getMotionCapabilities();
+    if (reduced) return undefined;
+
+    const interval = setInterval(() => {
+      if (document.hidden) return;
+      setActiveLineIdx((i) => (i + 1) % LOGIN_INSPECT_SNIPPET.lines.length);
+    }, 3200);
+
+    if (!finePointer) {
+      return () => clearInterval(interval);
+    }
+
+    const onMove = (e) => {
+      const rect = panel.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const mx = ((e.clientX - rect.left) / rect.width) * 100;
+      const my = ((e.clientY - rect.top) / rect.height) * 100;
+      panel.style.setProperty("--mx", `${mx.toFixed(1)}%`);
+      panel.style.setProperty("--my", `${my.toFixed(1)}%`);
+    };
+
+    panel.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      clearInterval(interval);
+      panel.removeEventListener("pointermove", onMove);
+    };
+  }, []);
 
   async function handleGitHubLogin() {
     setActionError("");
@@ -119,49 +153,77 @@ export function LoginContent({
   const citationStat = REAL_NUMBERS.citationsVerified;
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#F5F3EF] text-[#0A0A0A]">
-      {/* Left dark panel (compact header on mobile, full panel on desktop) */}
-      <aside className="lg:col-span-5 bg-[#0A0A0A] text-white border-b lg:border-b-0 lg:border-r border-[#262626] px-6 py-6 sm:px-10 lg:px-12 lg:py-12 flex flex-col justify-between gap-6 lg:gap-12">
-        <div className="flex items-center justify-between gap-4">
-          <BrandLogo href="/" surface="dark" />
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#07080A] text-white">
+      <InspectCursor />
+
+      {/* Left dark inspect panel */}
+      <aside
+        ref={leftPanelRef}
+        style={{ "--mx": "52%", "--my": "48%" }}
+        className="lg:col-span-5 relative overflow-hidden bg-[#07080A] border-b lg:border-b-0 lg:border-r border-white/[0.10] px-6 py-6 sm:px-10 lg:px-12 lg:py-12 flex flex-col justify-between gap-8"
+      >
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <BrandLogo href="/" />
           <Link
             href="/"
-            className="inline-flex items-center min-h-[44px] brand-type-13 text-[#A1A1AA] hover:text-white transition-colors rounded-[6px] px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            data-cursor-label="Open"
+            className="inline-flex items-center min-h-[44px] brand-type-13 text-[#A1A1AA] hover:text-white transition-colors rounded-[6px] px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
           >
             Back home
           </Link>
         </div>
 
-        {/* Desktop details: 3 plain benefit lines */}
-        <div className="hidden lg:block space-y-6 max-w-[420px]">
+        {/* Calm real-code spotlight scene on desktop */}
+        <div className="hidden lg:block relative z-10 space-y-5">
           <div className="space-y-2">
-            <Eyebrow tone="dark">Workspace Access</Eyebrow>
+            <Eyebrow tone="accent">Inspect before you trust</Eyebrow>
             <h2 className="brand-type-32 text-white">
-              Answers grounded in the lines you{" "}
-              <span className="brand-serif-italic font-normal">can inspect</span>.
+              Every answer opens at the{" "}
+              <span className="brand-serif-italic font-normal text-[#60A5FA]">
+                verified
+              </span>{" "}
+              line.
             </h2>
           </div>
 
-          <ul className="space-y-4 pt-2 border-t border-[#262626]">
-            {BENEFITS.map((line) => (
-              <li
-                key={line}
-                className="flex items-start gap-3 brand-type-16 text-[#D4D4D8]"
-              >
-                <span
-                  className="mt-2.5 w-1.5 h-1.5 rounded-full bg-[#3B82F6] shrink-0"
-                  aria-hidden="true"
-                />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
+          <div
+            data-cursor="reticle"
+            className="brand-code-spotlight rounded-[12px] border border-white/[0.10] bg-[#0E1013] p-4 font-brand-mono text-[12px] leading-[1.75]"
+          >
+            <div className="pb-2.5 mb-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
+              <span className="text-[#A1A1AA]">
+                {LOGIN_INSPECT_SNIPPET.displayPath}
+              </span>
+              <span className="text-[#60A5FA]">
+                :{LOGIN_INSPECT_SNIPPET.startLine + activeLineIdx}
+              </span>
+            </div>
+
+            {LOGIN_INSPECT_SNIPPET.lines.map((line, idx) => {
+              const lineNo = LOGIN_INSPECT_SNIPPET.startLine + idx;
+              const isFocus = idx === activeLineIdx;
+              return (
+                <div
+                  key={lineNo}
+                  className={`flex gap-3 px-2 rounded-[4px] transition-colors duration-300 ${
+                    isFocus
+                      ? "bg-[rgba(37,99,235,0.16)] text-white"
+                      : "text-[#A1A1AA]/75"
+                  }`}
+                >
+                  <span className="w-7 shrink-0 text-right tabular-nums text-[#71717A]">
+                    {lineNo}
+                  </span>
+                  <span className="truncate">{line || " "}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Real number footer (compact on mobile too) */}
-        <div className="pt-4 lg:pt-6 border-t border-[#262626]">
+        {/* Real measured number */}
+        <div className="relative z-10 pt-4 lg:pt-6 border-t border-white/[0.10]">
           <Stat
-            surface="dark"
             value={citationStat.formatted}
             label={`Citations verified (${citationStat.totalChecked} checked, ${citationStat.fabricatedPct}% fabricated)`}
             caption="Measured on our eval set (docs/EVAL.md)"
@@ -169,23 +231,23 @@ export function LoginContent({
         </div>
       </aside>
 
-      {/* Right warm-white panel */}
-      <main className="lg:col-span-7 flex flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-16">
+      {/* Right dark surface-1 login card */}
+      <main className="lg:col-span-7 flex flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-16 bg-[#07080A]">
         <div className="w-full max-w-[440px]">
-          <div className="bg-white border border-[#E5E2DC] rounded-[16px] p-6 sm:p-10 shadow-[0_2px_8px_rgba(10,10,10,0.06)]">
-            <Eyebrow tone="default" className="mb-3">
+          <div className="bg-[#0E1013] border border-white/[0.10] rounded-[14px] p-6 sm:p-10">
+            <Eyebrow tone="accent" className="mb-3">
               GitHub OAuth
             </Eyebrow>
 
-            <h1 className="brand-type-32 text-[#0A0A0A]">Sign in to RepoGPT</h1>
-            <p className="mt-2 brand-type-16 text-[#6B6B6B] max-w-[40ch]">
-              Access your notebooks, indexed repositories, and cited chats.
+            <h1 className="brand-type-32 text-white">Sign in to RepoGPT</h1>
+            <p className="mt-2 brand-type-16 text-[#A1A1AA] max-w-[40ch]">
+              Access your notebooks, indexed repositories, and verified line citations.
             </p>
 
             {errorMessage && (
               <div
                 role="alert"
-                className="mt-6 rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 brand-type-13 text-[#DC2626] flex items-start gap-2.5"
+                className="mt-6 rounded-[10px] border border-[#F87171]/40 bg-[#1C2027] px-4 py-3 brand-type-13 text-[#F87171] flex items-start gap-2.5"
               >
                 <AlertCircle
                   size={16}
@@ -197,35 +259,42 @@ export function LoginContent({
             )}
 
             <div className="mt-8">
-              <Button
-                type="button"
-                variant="primary"
-                fullWidth
-                loading={loading}
-                loadingText="Redirecting to GitHub…"
-                onClick={handleGitHubLogin}
-                icon={<GitHubMark />}
-              >
-                Continue with GitHub
-              </Button>
+              <MagneticCta className="w-full">
+                <Button
+                  type="button"
+                  variant="primary"
+                  surface="dark"
+                  fullWidth
+                  loading={loading}
+                  loadingText="Redirecting to GitHub…"
+                  onClick={handleGitHubLogin}
+                  cursorLabel="Open"
+                  icon={<GitHubMark />}
+                >
+                  Continue with GitHub
+                </Button>
+              </MagneticCta>
             </div>
 
-            <p className="mt-5 brand-type-13 text-[#6B6B6B]">
-              Read-only profile and email for workspace isolation; do not upload confidential code on the free Gemini tier.
+            <p className="mt-5 brand-type-13 text-[#A1A1AA]">
+              Read-only profile and email for workspace isolation; do not upload
+              confidential code on the free Gemini tier.
             </p>
 
-            <div className="mt-6 pt-5 border-t border-[#E5E2DC] flex items-center justify-between gap-4 brand-type-13 text-[#6B6B6B]">
+            <div className="mt-6 pt-5 border-t border-white/[0.10] flex items-center justify-between gap-4 brand-type-13 text-[#A1A1AA]">
               <span>By signing in, you agree to:</span>
               <div className="flex items-center gap-4 shrink-0">
                 <Link
                   href="/privacy"
-                  className="inline-flex items-center min-h-[44px] text-[#2563EB] hover:text-[#1D4ED8] hover:underline rounded-[4px] px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  data-cursor-label="Open"
+                  className="inline-flex items-center min-h-[44px] text-[#60A5FA] hover:text-white hover:underline rounded-[4px] px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
                 >
                   Privacy
                 </Link>
                 <Link
                   href="/terms"
-                  className="inline-flex items-center min-h-[44px] text-[#2563EB] hover:text-[#1D4ED8] hover:underline rounded-[4px] px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  data-cursor-label="Open"
+                  className="inline-flex items-center min-h-[44px] text-[#60A5FA] hover:text-white hover:underline rounded-[4px] px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
                 >
                   Terms
                 </Link>

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BrandLogo, BrandShell, Button, Eyebrow } from "@/components/brand";
 
 export const metadata = {
   title: "Page Not Found",
@@ -6,32 +6,32 @@ export const metadata = {
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#07070D] text-[#dfe2f3] px-4 py-12">
-      <div className="w-full max-w-[28rem] rounded-2xl border border-white/10 bg-[#121524]/85 backdrop-blur-xl p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
-        <p className="text-xs font-mono uppercase tracking-widest text-secondary mb-2">
-          404 · Not Found
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-bold text-white mb-3">
-          This page could not be found
-        </h1>
-        <p className="text-sm text-[#cbc3d7] mb-7 leading-relaxed">
-          The notebook or route you requested may have been deleted or moved.
-        </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-          <Link
-            href="/app"
-            className="btn-primary-gradient w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-medium text-white transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-          >
-            Open Notebooks
-          </Link>
-          <Link
-            href="/"
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-white/15 text-sm font-medium text-[#cbc3d7] hover:text-white hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            Back home
-          </Link>
+    <BrandShell>
+      <main className="min-h-screen flex flex-col items-center justify-center bg-[#07080A] text-[#F4F4F5] px-4 py-12">
+        <div className="mb-8">
+          <BrandLogo href="/" />
         </div>
-      </div>
-    </div>
+
+        <div className="w-full max-w-[440px] rounded-[14px] border border-white/[0.10] bg-[#0E1013] p-8 text-center">
+          <Eyebrow tone="accent" className="mb-2">
+            404 · Not Found
+          </Eyebrow>
+          <h1 className="brand-type-32 text-white mb-3">
+            This page could not be found
+          </h1>
+          <p className="brand-type-16 text-[#A1A1AA] mb-7">
+            The notebook or route you requested may have been deleted or moved.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Button variant="primary" surface="dark" href="/app" fullWidth>
+              Open Notebooks
+            </Button>
+            <Button variant="ghost" surface="dark" href="/" fullWidth>
+              Back home
+            </Button>
+          </div>
+        </div>
+      </main>
+    </BrandShell>
   );
 }
