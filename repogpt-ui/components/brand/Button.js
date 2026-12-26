@@ -4,6 +4,8 @@ import { Loader2 } from "lucide-react";
 const VARIANT_CLASSES = {
   primary:
     "bg-[#0A0A0A] text-white border border-[#0A0A0A] hover:bg-[#1F1F1F] active:bg-black rounded-[10px] shadow-[0_1px_2px_rgba(10,10,10,0.04)]",
+  "primary-dark":
+    "bg-white text-[#0A0A0A] border border-white hover:bg-[#E5E2DC] active:bg-[#D6D3CC] rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,0.2)]",
   ghost:
     "bg-transparent text-[#0A0A0A] border border-[#E5E2DC] hover:bg-white active:bg-[#EFECE6] rounded-[10px]",
   "ghost-dark":
@@ -30,7 +32,8 @@ export default function Button({
   ...rest
 }) {
   const resolvedVariant =
-    surface === "dark" && (variant === "ghost" || variant === "text-link")
+    surface === "dark" &&
+    (variant === "primary" || variant === "ghost" || variant === "text-link")
       ? `${variant}-dark`
       : variant;
 

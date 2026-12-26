@@ -91,209 +91,234 @@ export const REAL_NUMBERS = {
   },
 };
 
-export const HERO_CONTENT = {
-  badge: "New: Cited Q&A, Mind Maps & Architecture Diagrams",
-  headlinePrefix: "Talk to your ",
-  headlineGradient: "codebase.",
-  subtitle:
-    "Combine public GitHub repositories and PDF/DOCX/TXT/MD documents inside one notebook. Get grounded answers with clickable file, line, and page citations.",
-  guarantees: [
-    "Public GitHub repos + PDF/DOCX/TXT/MD",
-    "Server-verified line & page citations",
-    "Open-source FastAPI + Next.js + pgvector stack",
+export const LINKS = {
+  githubRepo: "https://github.com/nitish-creat/RepoGpt",
+  githubIssues: "https://github.com/nitish-creat/RepoGpt/issues",
+  evalReport: "https://github.com/nitish-creat/RepoGpt/blob/main/docs/EVAL.md",
+  // TODO: confirm personal LinkedIn profile URL before public launch
+  linkedin: null,
+};
+
+export const NAV_LINKS = [
+  { label: "Features", href: "#chapters" },
+  { label: "Results", href: "#results" },
+  { label: "GitHub", href: LINKS.githubRepo, external: true },
+];
+
+export const HERO_COPY = {
+  headlineBefore: "Ask your code and documents anything. Get answers you can ",
+  headlineAccent: "verify",
+  headlineAfter: ".",
+  subline:
+    "RepoGPT turns GitHub repos and documents into a notebook you can chat with. Every answer cites the exact file, line or page.",
+  audience:
+    "Built for developers, students and teams reading unfamiliar code and long documents.",
+  primaryCta: "Get started",
+  secondaryLink: "See how it works",
+  stats: [
+    {
+      value: REAL_NUMBERS.citationsVerified.formatted,
+      label: "citations verified",
+      caption: "measured on our eval set",
+    },
+    {
+      value: REAL_NUMBERS.retrievalHitAt3.formatted,
+      label: "right file in top 3",
+      caption: "measured on our eval set",
+    },
   ],
 };
 
-export const LOGO_MARQUEE = [
-  "PostgreSQL + pgvector",
-  "Python AST Parser",
-  "Sentence-Transformers",
-  "Supabase Auth",
-  "Google Gemini + Ollama",
-  "FastAPI",
-  "Next.js",
-  "React Flow",
-];
-
-export const STATS = [
+export const STORY_CHAPTERS = [
   {
-    target: REAL_NUMBERS.retrievalHitAt3.value,
-    prefix: "",
-    suffix: "%",
-    display: REAL_NUMBERS.retrievalHitAt3.formatted,
-    label: "Retrieval Hit@3",
-    description:
-      "Target source found in top-3 chunks across 35 answerable queries (100% on PDF docs), measured on our eval set.",
-    color: "text-secondary",
+    id: "bring-everything",
+    eyebrow: "01 · Multi-source notebooks",
+    headline: "Bring repos and documents together",
+    benefit: "Repos and documents in one notebook. Ask across all of them.",
+    statValue: REAL_NUMBERS.sparseClone.formatted,
+    statLabel: `${REAL_NUMBERS.sparseClone.beforeMb} MB repo cloned as ${REAL_NUMBERS.sparseClone.afterMb} MB`,
+    statCaption: "Tree-first sparse clone skips binaries and lockfiles",
+    measuredLocally: REAL_NUMBERS.sparseClone.measuredLocally,
   },
   {
-    target: REAL_NUMBERS.citationsVerified.value,
-    prefix: "",
-    suffix: "%",
-    display: REAL_NUMBERS.citationsVerified.formatted,
-    label: "Verified Citations",
-    description:
-      "Citations matched strictly to retrieved chunks across 198 emitted citations (0.0% fabricated on answerable set), measured on our eval set.",
-    color: "text-primary",
+    id: "ask-verify",
+    eyebrow: "02 · Grounded answers",
+    headline: "Ask, then inspect the line",
+    benefit: "Every answer points to the exact file and line, or page.",
+    statValue: REAL_NUMBERS.retrievalHitAt3.formatted,
+    statLabel: `right file in top 3 (${REAL_NUMBERS.retrievalHitAt3.sampleSize} questions)`,
+    statCaption: "Server checks every citation against retrieved chunks",
+    measuredLocally: false,
   },
   {
-    target: REAL_NUMBERS.faithfulness.value,
-    prefix: "",
-    suffix: "%",
-    display: REAL_NUMBERS.faithfulness.formatted,
-    label: "Faithful Answers",
-    description:
-      "LLM-as-judge faithfulness score on the answerable eval split with 0.77 s median retrieval latency, measured on our eval set.",
-    color: "text-tertiary",
-  },
-];
-
-export const FEATURES = [
-  {
-    id: "citations",
-    title: "Server-Verified Citations",
-    description:
-      "Every citation tag is checked server-side against retrieved pgvector chunks and stored source_files, classifying each link as verified, found in repo, or unverified.",
-    badge: "3-tier provenance check",
-    accent: "secondary",
+    id: "mind-map",
+    eyebrow: "03 · Mind maps",
+    headline: "See a document's shape",
+    benefit: "Understand a long document before you read it.",
+    statValue: REAL_NUMBERS.mindMapGeneration.formatted,
+    statLabel: `Mind map of a ${REAL_NUMBERS.mindMapGeneration.sources}-source notebook`,
+    statCaption: "Click any node to read its summary or highlight its source",
+    measuredLocally: REAL_NUMBERS.mindMapGeneration.measuredLocally,
   },
   {
-    id: "ast",
-    title: "Python AST & Import Graphs",
-    description:
-      "Builds deterministic directory and import dependency graphs across Python, JS/TS, Java, and C/C++ before asking the LLM only for high-level module summaries.",
-    badge: "Deterministic graph first",
-    accent: "primary",
+    id: "architecture",
+    eyebrow: "04 · Architecture diagram",
+    headline: "See how a repo fits together",
+    benefit: "Know where to start in an unfamiliar codebase.",
+    statValue: REAL_NUMBERS.architectureAnalysis.formatted,
+    statLabel: `${REAL_NUMBERS.architectureAnalysis.files} files parsed from real imports`,
+    statCaption: "Edges come from AST and static imports, not LLM guesses",
+    measuredLocally: REAL_NUMBERS.architectureAnalysis.measuredLocally,
   },
   {
-    id: "specs",
-    title: "Multi-Source Notebooks",
-    description:
-      "Group up to 15 GitHub repos and technical documents per notebook, toggle individual sources on/off, and route filename questions cleanly.",
-    badge: "Up to 15 sources / notebook",
-    accent: "tertiary",
-  },
-  {
-    id: "documents",
-    title: "Document Analyzer",
-    description:
-      "Upload PDF, DOCX, TXT, or Markdown specs up to 10 MB with magic-byte validation and page-pinned citations alongside repository code.",
-    badge: "PDF • DOCX • TXT • MD",
-    accent: "secondary",
-  },
-  {
-    id: "explorer",
-    title: "Studio Artifacts & Viewer",
-    description:
-      "Generate workspace overviews, suggested questions, interactive mind maps, architecture diagrams, and saved notes, with one-click file and line inspection.",
-    badge: "Mind map • Architecture • Notes",
-    accent: "primary",
-  },
-  {
-    id: "privacy",
-    title: "Hybrid AI & Clear Data Controls",
-    description:
-      "Runs Gemini or Groq in the cloud (or local Ollama in self-hosted setups) over 768-dim all-mpnet-base-v2 vectors, with one-click Delete My Data.",
-    badge: "Gemini · Groq · Ollama",
-    accent: "tertiary",
+    id: "never-blank",
+    eyebrow: "05 · Guided exploration",
+    headline: "Never face a blank chat",
+    benefit: "Start with the right questions. Keep what you learn.",
+    statValue: REAL_NUMBERS.e2eLatencyP50.formatted,
+    statLabel: `median answer (p95 ${REAL_NUMBERS.e2eLatencyP95.formatted})`,
+    statCaption: "Suggested prompts and saved briefings in one workspace",
+    measuredLocally: REAL_NUMBERS.e2eLatencyP50.measuredLocally,
   },
 ];
 
-export const HOW_IT_WORKS_STEPS = [
+export const EVAL_TABLE_ROWS = [
   {
-    step: 1,
-    title: "Add Repos & Docs",
-    description:
-      "Create a notebook and combine public GitHub repositories alongside PDF, DOCX, TXT, or Markdown specs.",
-    badge: "https://github.com/nitish-creat/RepoGpt",
-    color: "text-secondary",
-    bgColor: "bg-secondary/20",
+    metric: "Citations verified",
+    value: REAL_NUMBERS.citationsVerified.formatted,
+    scope: `${REAL_NUMBERS.citationsVerified.totalChecked} checked, ${REAL_NUMBERS.citationsVerified.fabricatedPct.toFixed(1)}% fabricated`,
+    meaning:
+      "Share of emitted [source: ...] references found verbatim inside retrieved pgvector chunks.",
+    measuredLocally: false,
   },
   {
-    step: 2,
-    title: "Sparse Clone & Vector Index",
-    description:
-      "RepoGPT fetches trees first to skip binaries/lockfiles, extracts AST symbols & doc pages, and indexes 768-dim vectors in PostgreSQL/pgvector.",
-    badge: "Indexing sources: 100% Complete",
-    color: "text-primary",
-    bgColor: "bg-primary/20",
+    metric: "Retrieval hit@3",
+    value: REAL_NUMBERS.retrievalHitAt3.formatted,
+    scope: `n = ${REAL_NUMBERS.retrievalHitAt3.sampleSize} (100% on PDF docs)`,
+    meaning:
+      "Questions where the expected file or document appeared in the top 3 retrieved chunks.",
+    measuredLocally: false,
   },
   {
-    step: 3,
-    title: "Ask, Verify & Visualize",
-    description:
-      "Toggle active sources, inspect cited lines or pages in the drawer, explore Studio mind maps and architecture diagrams, and save notes.",
-    badge: "Citation verified in chunk ✓",
-    color: "text-tertiary",
-    bgColor: "bg-tertiary/20",
+    metric: "Retrieval hit@1",
+    value: REAL_NUMBERS.retrievalHitAt1.formatted,
+    scope: `n = ${REAL_NUMBERS.retrievalHitAt1.sampleSize}`,
+    meaning:
+      "Questions where the very first ranked chunk came from the target file.",
+    measuredLocally: false,
+  },
+  {
+    metric: "Mean Reciprocal Rank (MRR)",
+    value: REAL_NUMBERS.retrievalMrr.formatted,
+    scope: `n = ${REAL_NUMBERS.retrievalMrr.sampleSize}`,
+    meaning:
+      "Average reciprocal rank of the first matching chunk (1.0 means always ranked #1).",
+    measuredLocally: false,
+  },
+  {
+    metric: "Faithfulness (LLM-judged)",
+    value: REAL_NUMBERS.faithfulness.formatted,
+    scope: `${REAL_NUMBERS.faithfulness.judgedCount} judged (Gemini)`,
+    meaning:
+      "Answers containing only claims directly supported by retrieved context snippets.",
+    measuredLocally: false,
+  },
+  {
+    metric: "Correctness (LLM-judged)",
+    value: REAL_NUMBERS.correctness.formatted,
+    scope: `${REAL_NUMBERS.correctness.judgedCount} judged (Gemini)`,
+    meaning:
+      "Answers rated factually complete against expected reference answers.",
+    measuredLocally: false,
+  },
+  {
+    metric: "Retrieval latency p50",
+    value: REAL_NUMBERS.retrievalLatencyP50.formatted,
+    scope: "pgvector + heuristics",
+    meaning: "Median vector query and source-routing runtime.",
+    measuredLocally: REAL_NUMBERS.retrievalLatencyP50.measuredLocally,
+  },
+  {
+    metric: "End-to-end latency p50 / p95",
+    value: `${REAL_NUMBERS.e2eLatencyP50.formatted} / ${REAL_NUMBERS.e2eLatencyP95.formatted}`,
+    scope: "Retrieval + cloud Gemini",
+    meaning: "Full turn duration from question submit to verified response.",
+    measuredLocally: REAL_NUMBERS.e2eLatencyP50.measuredLocally,
   },
 ];
 
-export const HIGHLIGHTS = [
+export const FOUNDER_NOTE = {
+  eyebrow: "Built by",
+  headline: "Built by Nitish, B.Tech CSE student",
+  paragraphs: [
+    "Reading unfamiliar open-source repositories alongside multi-page specs meant constantly jumping between terminals, PDF tabs, and AI chats that made up file names.",
+    "RepoGPT started as an engineering project to keep both code and documents inside one notebook where every claim stays pinned to a real line number or page.",
+  ],
+  tags: ["Open source", "FastAPI + Next.js", "PostgreSQL + pgvector"],
+};
+
+// Derived directly from `git log --merges --format='%ad %s' --date=short origin/main`
+export const SHIPPED_TIMELINE = [
   {
-    id: "eval-provenance",
-    eyebrow: "Measured on our eval set",
-    metric: "88.6% Hit@3 · 99.5% Verified",
-    description:
-      "Evaluated across 35 answerable code/document questions and 8 unanswerable refusal tests using all-mpnet-base-v2 + Gemini, hitting 100% Hit@3 on documents and 0% fabricated citations on answerable queries.",
-    footerLabel: "See docs/EVAL.md",
-    accentClass: "text-[#5de6ff] bg-[#5de6ff]/10 border-[#5de6ff]/25",
+    date: "2026-12-20",
+    title: "DB foundation (SQLAlchemy, Alembic, pgvector) & Supabase JWT auth",
   },
   {
-    id: "deterministic-diagrams",
-    eyebrow: "Studio Workspace",
-    metric: "Interactive Mind Map & Graph",
-    description:
-      "Explore codebase structure without hand-drawn diagrams: edges come deterministically from directory trees and static imports while clicking any node opens its indexed source files.",
-    footerLabel: "React Flow + Dagre",
-    accentClass: "text-primary bg-primary/10 border-primary/25",
+    date: "2026-12-20",
+    title: "Supabase GitHub login, route protection & notebooks workspace",
   },
   {
-    id: "honest-guardrails",
-    eyebrow: "Free-Tier Transparency",
-    metric: "Per-User Quotas & Data Wipe",
-    description:
-      "Every notebook is scoped per authenticated user with rate limits, upload validation, and one-click Delete My Data. Designed strictly for public repos and non-confidential docs.",
-    footerLabel: "See /privacy & /terms",
-    accentClass: "text-emerald-300 bg-emerald-500/10 border-emerald-500/25",
+    date: "2026-12-21",
+    title: "pgvector retrieval, citation viewer drawer & 3-pane workspace UI",
+  },
+  {
+    date: "2026-12-23",
+    title: "Parallel ingest pool, tree-first sparse clone & 3-tier citation verification",
+  },
+  {
+    date: "2026-12-25",
+    title: "Auto overview, suggested questions, saved notes briefing & interactive mind map",
+  },
+  {
+    date: "2026-12-25",
+    title: "Deterministic repo architecture diagram, RAG eval suite & CI readiness",
   },
 ];
+
+export const PRIVACY_NOTICE = {
+  headline: "A straight note on privacy and the Gemini free tier",
+  body: "Do not upload confidential, proprietary, or sensitive code and secrets. Prompts and retrieved snippets sent via the Google Gemini free tier may be used by Google to improve its products according to Google's API terms. Use public GitHub repos and non-confidential documents, or run Ollama locally when self-hosting.",
+};
 
 export const FAQ_ITEMS = [
   {
-    id: "faq-1",
-    question: "Is RepoGPT free to use?",
+    id: "faq-sources",
+    question: "What sources and file formats can I add to a notebook?",
     answer:
-      "Yes. You can sign in with GitHub and create up to 10 notebooks combining public GitHub repositories and PDF, DOCX, TXT, or Markdown specs within daily free-tier limits.",
+      "You can combine up to 15 sources per notebook: public https://github.com repositories and uploaded PDF, DOCX, TXT, or Markdown files up to 10 MB each.",
   },
   {
-    id: "faq-2",
-    question: "Which sources and formats are supported?",
+    id: "faq-quotas",
+    question: "What are the workspace and rate limits?",
     answer:
-      "Notebooks support public https://github.com repositories (sparse tree-first clone + Python AST and multi-language text chunking) alongside PDF, DOCX, TXT, and Markdown documents up to 10 MB.",
+      "Accounts support up to 10 notebooks, 15 sources per notebook (60 total sources and 30,000 indexed chunks), plus free-tier quotas of 50 queries/day, 20 generated artifacts/day, and 20 AI requests/minute.",
   },
   {
-    id: "faq-3",
-    question: "Should I upload confidential or proprietary code?",
+    id: "faq-cold-start",
+    question: "Why does the very first load sometimes take ~30 to 60 seconds?",
     answer:
-      "No. When running against the public Google Gemini free tier, prompts and retrieved context snippets are sent to Google APIs and may be used by Google to improve its products. Only index public repos and non-sensitive documents (or self-host locally with Ollama).",
+      "The backend API runs on a free CPU Hugging Face Space that sleeps after inactivity. When it wakes up, the workspace automatically polls /health and refreshes once ready.",
   },
   {
-    id: "faq-4",
-    question: "How does RepoGPT reduce hallucinations?",
+    id: "faq-hallucinations",
+    question: "How does RepoGPT check citations?",
     answer:
-      "Retrieval uses 768-dim all-mpnet-base-v2 vectors in pgvector plus filename/code-vs-doc re-ranking, and every [source: ...] tag returned by the LLM is checked server-side against retrieved chunks and stored source_files.",
+      "Every citation tag emitted by the model is checked on the server against retrieved pgvector chunks and stored source files, separating verified matches from repo-present or unverified references.",
   },
   {
-    id: "faq-5",
-    question: "How can I delete my notebooks and indexed data?",
+    id: "faq-delete",
+    question: "How do I delete my notebooks and indexed data?",
     answer:
-      "You can delete individual sources or notebooks inside the workspace, or wipe all of your stored notebooks, sources, chunks, chats, notes, and artifacts at once via Delete My Data in your account menu.",
+      "You can remove individual sources or notebooks inside the workspace, or wipe all stored notebooks, files, chunks, chats, notes, artifacts, and usage records from Account & Data Rights inside /app.",
   },
-];
-
-export const NAV_LINKS = [
-  { label: "Features", href: "#features" },
-  { label: "How it works", href: "#how-it-works" },
-  { label: "FAQ", href: "#faq" },
 ];

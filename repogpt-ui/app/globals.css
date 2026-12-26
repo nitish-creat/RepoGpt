@@ -182,100 +182,25 @@ body {
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); }
 
-/* ==========================================================================
-   Marketing Landing Page Utilities & Animations (Stitch-matched)
-   ========================================================================== */
-@keyframes marquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
-}
-
-.animate-marquee {
-  display: flex;
-  width: max-content;
-  animation: marquee 28s linear infinite;
-}
-
-.animate-marquee:hover {
-  animation-play-state: paused;
-}
-
-@keyframes orb-float-1 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(35px, -25px) scale(1.08); }
-}
-
-@keyframes orb-float-2 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(-30px, 35px) scale(0.94); }
-}
-
-.animate-orb-1 {
-  animation: orb-float-1 22s ease-in-out infinite;
-}
-
-.animate-orb-2 {
-  animation: orb-float-2 26s ease-in-out infinite;
-}
-
-.glass-shine-btn {
-  position: relative;
-  overflow: hidden;
-}
-.glass-shine-btn::after {
-  content: '';
-  position: absolute;
-  top: -50%;
-  left: -70%;
-  width: 45%;
-  height: 200%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.18),
-    transparent
-  );
-  transform: rotate(25deg);
-  transition: all 0.7s ease;
-  pointer-events: none;
-}
-.glass-shine-btn:hover::after {
-  left: 140%;
-}
-
-.marketing-glass {
-  background: rgba(14, 14, 20, 0.65);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.marketing-glass-card {
-  background: rgba(19, 19, 25, 0.55);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  transition: all 0.25s ease;
-}
-.marketing-glass-card:hover {
-  background: rgba(27, 27, 34, 0.75);
-  border-color: rgba(208, 188, 255, 0.25);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.55), 0 0 20px -5px rgba(124, 92, 255, 0.15);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .animate-marquee,
-  .animate-orb-1,
-  .animate-orb-2,
   .pulse-dot,
   .line-glow,
   .line-glow-cyan {
     animation: none !important;
   }
-  .marketing-glass-card:hover {
-    transform: none !important;
+}
+
+@keyframes brand-float {
+  0%, 100% {
+    transform: translateY(0px);
   }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.brand-float-slow {
+  animation: brand-float 7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 /* ==========================================================================
