@@ -1,4 +1,95 @@
-// Marketing copy & measured evaluation metrics for RepoGPT (source: docs/EVAL.md)
+// Verified evaluation & system measurements for RepoGPT
+// Single source of truth for numbers displayed on / and /login.
+
+export const REAL_NUMBERS = {
+  citationsVerified: {
+    value: 99.5,
+    exactPct: 99.49,
+    formatted: "99.5%",
+    totalChecked: 198,
+    fabricatedPct: 0.0,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  retrievalHitAt1: {
+    value: 80.0,
+    ratio: 0.8,
+    formatted: "80.0%",
+    sampleSize: 35,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  retrievalHitAt3: {
+    value: 88.6,
+    ratio: 0.8857,
+    formatted: "88.6%",
+    sampleSize: 35,
+    docsHitAt3Pct: 100.0,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  retrievalMrr: {
+    value: 0.838,
+    ratio: 0.8381,
+    formatted: "0.838",
+    sampleSize: 35,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  faithfulness: {
+    value: 82.9,
+    formatted: "82.9%",
+    judgedCount: 43,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  correctness: {
+    value: 80.0,
+    formatted: "80.0%",
+    judgedCount: 43,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  retrievalLatencyP50: {
+    value: 0.77,
+    ms: 773.82,
+    formatted: "0.77 s",
+    measuredLocally: true,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  e2eLatencyP50: {
+    value: 4.6,
+    formatted: "4.6 s",
+    measuredLocally: true,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  e2eLatencyP95: {
+    value: 12.8,
+    exactSeconds: 12.83,
+    formatted: "12.8 s",
+    measuredLocally: true,
+    source: "repogpt-backend/eval/results/latest.json",
+  },
+  sparseClone: {
+    beforeMb: 970,
+    afterMb: 7.8,
+    durationSeconds: 4.8,
+    formatted: "7.8 MB in 4.8 s",
+    measuredLocally: true,
+    source: "docs/reports/SparseClone_Report.md",
+  },
+  architectureAnalysis: {
+    files: 138,
+    modules: 19,
+    links: 30,
+    durationSeconds: 8,
+    formatted: "19 modules, 30 links in 8 s",
+    measuredLocally: true,
+    source: "docs/reports/Day8_Report.md",
+  },
+  mindMapGeneration: {
+    sources: 3,
+    durationSeconds: 6.5,
+    exactSeconds: 6.55,
+    formatted: "3 sources in 6.5 s",
+    measuredLocally: true,
+    source: "docs/reports/Day7_Report.md",
+  },
+};
 
 export const HERO_CONTENT = {
   badge: "New: Cited Q&A, Mind Maps & Architecture Diagrams",
@@ -26,33 +117,33 @@ export const LOGO_MARQUEE = [
 
 export const STATS = [
   {
-    target: 88.6,
+    target: REAL_NUMBERS.retrievalHitAt3.value,
     prefix: "",
     suffix: "%",
-    display: "88.6%",
+    display: REAL_NUMBERS.retrievalHitAt3.formatted,
     label: "Retrieval Hit@3",
     description:
       "Target source found in top-3 chunks across 35 answerable queries (100% on PDF docs), measured on our eval set.",
     color: "text-secondary",
   },
   {
-    target: 99.5,
+    target: REAL_NUMBERS.citationsVerified.value,
     prefix: "",
     suffix: "%",
-    display: "99.5%",
+    display: REAL_NUMBERS.citationsVerified.formatted,
     label: "Verified Citations",
     description:
       "Citations matched strictly to retrieved chunks across 198 emitted citations (0.0% fabricated on answerable set), measured on our eval set.",
     color: "text-primary",
   },
   {
-    target: 82.9,
+    target: REAL_NUMBERS.faithfulness.value,
     prefix: "",
     suffix: "%",
-    display: "82.9%",
+    display: REAL_NUMBERS.faithfulness.formatted,
     label: "Faithful Answers",
     description:
-      "LLM-as-judge faithfulness score on the answerable eval split with 773.8 ms median retrieval latency, measured on our eval set.",
+      "LLM-as-judge faithfulness score on the answerable eval split with 0.77 s median retrieval latency, measured on our eval set.",
     color: "text-tertiary",
   },
 ];
