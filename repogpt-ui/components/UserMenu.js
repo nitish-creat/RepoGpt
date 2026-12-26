@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, LogOut } from "lucide-react";
+import { ChevronDown, LogOut, ShieldAlert } from "lucide-react";
+import DataPrivacyDialog from "@/components/app/DataPrivacyDialog";
 import { createClient } from "@/lib/supabase/client";
 
 function getInitials(user) {
@@ -55,16 +56,32 @@ export function useAuthUser() {
   return { user, loading };
 }
 
-export default function UserMenu({ variant = "header" }) {
+export async function signOutAccount(router) {
+  try {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+  } catch {
+    // Proceed to redirect even if signOut fails offline
+  }
+  router.push("/");
+  router.refresh();
+}
+
+export default function UserMenu({
+  variant = "header",
+  onOpenPrivacy = null,
+  onDataDeleted = null,
+}) {
   const router = useRouter();
   const { user, loading } = useAuthUser();
   const [open, setOpen] = useState(false);
+  const [localPrivacyOpen, setLocalPrivacyOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [imgError, setImgError] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     function handleOutside(e) {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setOpen(false);
@@ -83,15 +100,17 @@ export default function UserMenu({ variant = "header" }) {
 
   async function handleSignOut() {
     setSigningOut(true);
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Proceed to redirect even if signOut fails offline
-    }
     setOpen(false);
-    router.push("/");
-    router.refresh();
+    await signOutAccount(router);
+  }
+
+  function handleOpenPrivacy() {
+    setOpen(false);
+    if (onOpenPrivacy) {
+      onOpenPrivacy();
+    } else {
+      setLocalPrivacyOpen(true);
+    }
   }
 
   const avatarUrl = !imgError ? user?.user_metadata?.avatar_url : null;
@@ -110,11 +129,11 @@ export default function UserMenu({ variant = "header" }) {
       alt={displayName}
       referrerPolicy="no-referrer"
       onError={() => setImgError(true)}
-      className="w-8 h-8 rounded-full object-cover border border-white/20 shrink-0"
+      className="w-8 h-8 rounded-full object-cover border border-white/[0.18] shrink-0"
     />
   ) : (
     <div
-      className="w-8 h-8 rounded-full bg-gradient-to-br from-primary/80 to-secondary/80 border border-white/20 flex items-center justify-center text-xs font-mono font-bold text-[#0a0e1a] shrink-0"
+      className="w-8 h-8 rounded-full bg-[#1C2027] border border-white/[0.18] flex items-center justify-center text-xs font-mono font-semibold text-white shrink-0"
       aria-hidden="true"
     >
       {initials}
@@ -123,14 +142,14 @@ export default function UserMenu({ variant = "header" }) {
 
   if (variant === "sidebar") {
     return (
-      <div className="pt-2 mt-2 border-t border-white/10 flex items-center gap-2.5 px-sm py-2">
+      <div className="pt-2 mt-2 border-t border-white/[0.10] flex items-center gap-2.5 px-2 py-2">
         {avatarEl}
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-on-surface truncate">
+          <p className="text-[13px] font-medium text-[#F4F4F5] truncate">
             {displayName}
           </p>
           {email && email !== displayName && (
-            <p className="text-xs text-on-surface-variant truncate">{email}</p>
+            <p className="text-[11px] text-[#A1A1AA] truncate">{email}</p>
           )}
         </div>
         <button
@@ -139,9 +158,9 @@ export default function UserMenu({ variant = "header" }) {
           disabled={signingOut}
           aria-label="Sign out"
           title="Sign out"
-          className="p-2 rounded-lg text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors shrink-0 disabled:opacity-50 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[8px] text-[#A1A1AA] hover:text-[#F87171] hover:bg-[#F87171]/10 transition-colors shrink-0 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
         >
-          <LogOut size={16} aria-hidden="true" />
+          <LogOut size={15} aria-hidden="true" />
         </button>
       </div>
     );
@@ -154,15 +173,15 @@ export default function UserMenu({ variant = "header" }) {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="flex items-center gap-2.5 min-h-[44px] pl-1.5 pr-3 py-1 rounded-full bg-[#15181D] hover:bg-[#1C2027] border border-white/[0.10] hover:border-white/[0.18] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
       >
         {avatarEl}
-        <span className="hidden sm:inline text-sm text-[#dfe2f3] max-w-[180px] truncate">
+        <span className="hidden sm:inline text-[13px] text-[#F4F4F5] max-w-[160px] truncate">
           {email || displayName}
         </span>
         <ChevronDown
           size={15}
-          className={`text-[#cbc3d7] transition-transform ${open ? "rotate-180" : ""}`}
+          className={`text-[#A1A1AA] transition-transform ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
       </button>
@@ -170,29 +189,46 @@ export default function UserMenu({ variant = "header" }) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-64 rounded-xl border border-white/10 bg-[#171b28]/95 backdrop-blur-xl shadow-[0_12px_40px_rgba(0,0,0,0.55)] py-2 z-50"
+          className="absolute right-0 mt-2 w-64 rounded-[12px] border border-white/[0.14] bg-[#0E1013] shadow-[0_16px_48px_rgba(0,0,0,0.72)] py-1.5 z-50"
         >
-          <div className="px-4 py-2.5 border-b border-white/10">
-            <p className="text-sm font-medium text-white truncate">
+          <div className="px-4 py-2.5 border-b border-white/[0.10]">
+            <p className="text-[13px] font-medium text-white truncate">
               {displayName}
             </p>
             {email && (
-              <p className="text-xs text-[#cbc3d7] truncate mt-0.5">{email}</p>
+              <p className="text-[12px] text-[#A1A1AA] truncate mt-0.5">{email}</p>
             )}
           </div>
-          <div className="pt-1 px-1.5">
+          <div className="pt-1 px-1.5 space-y-0.5">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleOpenPrivacy}
+              className="w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-[13px] text-[#F4F4F5] hover:bg-[#15181D] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
+            >
+              <ShieldAlert size={15} className="text-[#60A5FA]" aria-hidden="true" />
+              <span>Data &amp; privacy</span>
+            </button>
             <button
               type="button"
               role="menuitem"
               onClick={handleSignOut}
               disabled={signingOut}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-error hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-[13px] text-[#F87171] hover:bg-[#F87171]/10 transition-colors cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F87171]"
             >
-              <LogOut size={16} aria-hidden="true" />
+              <LogOut size={15} aria-hidden="true" />
               <span>{signingOut ? "Signing out…" : "Sign out"}</span>
             </button>
           </div>
         </div>
+      )}
+
+      {!onOpenPrivacy && (
+        <DataPrivacyDialog
+          open={localPrivacyOpen}
+          onClose={() => setLocalPrivacyOpen(false)}
+          onDataDeleted={onDataDeleted}
+        />
       )}
     </div>
   );

@@ -202,7 +202,7 @@ function CodeBlock({ lang, content }) {
           )}
         </button>
       </div>
-      <pre className="bg-[#0a0e1a] p-sm font-mono text-xs overflow-x-auto text-on-surface-variant leading-relaxed">
+      <pre className="bg-[#07080A] p-sm font-mono text-xs overflow-x-auto text-on-surface-variant leading-relaxed">
         <code>{content}</code>
       </pre>
     </div>

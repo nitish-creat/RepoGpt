@@ -530,12 +530,12 @@ export default function NotebookWorkspace({ notebookId }) {
 
   if (!notebookLoading && notebookError) {
     return (
-      <div className="min-h-screen bg-[#07070D] text-[#dfe2f3] flex flex-col">
-        <header className="border-b border-white/10 bg-[#07070D]/85 backdrop-blur-xl">
+      <div className="min-h-screen bg-[#07080A] text-[#F4F4F5] flex flex-col">
+        <header className="border-b border-white/10 bg-[#07080A]/85 backdrop-blur-xl">
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             <Link
               href="/app"
-              className="inline-flex items-center gap-2 text-sm text-[#cbc3d7] hover:text-white transition-colors rounded-lg px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="inline-flex items-center gap-2 text-sm text-[#D4D4D8] hover:text-white transition-colors rounded-lg px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <ArrowLeft size={16} aria-hidden="true" />
               <span>Notebooks</span>
@@ -557,11 +557,11 @@ export default function NotebookWorkspace({ notebookId }) {
             <h1 className="text-xl font-semibold text-white mb-2">
               Notebook unavailable
             </h1>
-            <p className="text-sm text-[#cbc3d7] mb-6">{notebookError}</p>
+            <p className="text-sm text-[#D4D4D8] mb-6">{notebookError}</p>
             <div className="flex items-center justify-center gap-3">
               <Link
                 href="/app"
-                className="px-4 py-2.5 rounded-xl border border-white/15 text-sm text-[#dfe2f3] hover:bg-white/[0.06] transition-colors"
+                className="px-4 py-2.5 rounded-xl border border-white/15 text-sm text-[#F4F4F5] hover:bg-white/[0.06] transition-colors"
               >
                 Back to notebooks
               </Link>
@@ -590,14 +590,14 @@ export default function NotebookWorkspace({ notebookId }) {
   const multiSourceEnabled = readySourcesCount > 1;
 
   return (
-    <div className="min-h-screen lg:h-screen bg-[#07070D] text-[#dfe2f3] flex flex-col overflow-x-hidden lg:overflow-hidden">
+    <div className="min-h-screen lg:h-screen bg-[#07080A] text-[#F4F4F5] flex flex-col overflow-x-hidden lg:overflow-hidden">
       {/* Workspace Header */}
-      <header className="shrink-0 z-30 border-b border-white/10 bg-[#07070D]/90 backdrop-blur-xl">
+      <header className="shrink-0 z-30 border-b border-white/10 bg-[#07080A]/90 backdrop-blur-xl">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <Link
               href="/app"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm text-[#D4D4D8] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <ArrowLeft size={16} aria-hidden="true" />
               <span className="hidden sm:inline">Notebooks</span>
@@ -628,7 +628,7 @@ export default function NotebookWorkspace({ notebookId }) {
                   autoFocus
                   aria-label="Notebook title"
                   disabled={savingTitle}
-                  className="flex-1 min-w-[140px] rounded-lg bg-[#121524] border border-secondary/50 px-3 py-1.5 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  className="flex-1 min-w-[140px] rounded-lg bg-[#0E1013] border border-secondary/50 px-3 py-1.5 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                 />
                 <input
                   type="text"
@@ -638,7 +638,7 @@ export default function NotebookWorkspace({ notebookId }) {
                   placeholder="Short description (optional)"
                   aria-label="Notebook description"
                   disabled={savingTitle}
-                  className="flex-1 min-w-[140px] rounded-lg bg-[#121524] border border-white/15 px-3 py-1.5 text-sm text-[#dfe2f3] placeholder:text-[#958ea0] focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  className="flex-1 min-w-[140px] rounded-lg bg-[#0E1013] border border-white/15 px-3 py-1.5 text-sm text-[#F4F4F5] placeholder:text-[#A1A1AA] focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                 />
                 <button
                   type="submit"
@@ -662,7 +662,7 @@ export default function NotebookWorkspace({ notebookId }) {
                   }}
                   disabled={savingTitle}
                   aria-label="Cancel rename"
-                  className="p-1.5 rounded-lg text-[#cbc3d7] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg text-[#D4D4D8] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
                   <X size={16} aria-hidden="true" />
                 </button>
@@ -674,7 +674,7 @@ export default function NotebookWorkspace({ notebookId }) {
                     {notebook?.title || "Untitled notebook"}
                   </h1>
                   {notebook?.description && (
-                    <p className="text-xs text-[#958ea0] truncate hidden sm:block">
+                    <p className="text-xs text-[#A1A1AA] truncate hidden sm:block">
                       {notebook.description}
                     </p>
                   )}
@@ -689,7 +689,7 @@ export default function NotebookWorkspace({ notebookId }) {
                   }}
                   aria-label="Edit notebook title"
                   title="Edit title and description"
-                  className="p-1.5 rounded-lg text-[#958ea0] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <Edit3 size={15} aria-hidden="true" />
                 </button>
@@ -710,7 +710,7 @@ export default function NotebookWorkspace({ notebookId }) {
         <div
           role="tablist"
           aria-label="Workspace panes"
-          className="lg:hidden grid grid-cols-3 border-t border-white/10 bg-[#0b0e18]"
+          className="lg:hidden grid grid-cols-3 border-t border-white/10 bg-[#0E1013]"
         >
           {[
             { id: "sources", label: "Sources", count: sources.length },
@@ -728,12 +728,12 @@ export default function NotebookWorkspace({ notebookId }) {
                 className={`py-3 text-sm font-medium flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                   selected
                     ? "border-primary text-white bg-white/[0.03]"
-                    : "border-transparent text-[#958ea0] hover:text-[#dfe2f3]"
+                    : "border-transparent text-[#A1A1AA] hover:text-[#F4F4F5]"
                 }`}
               >
                 <span>{tab.label}</span>
                 {tab.count > 0 && (
-                  <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-[#cbc3d7]">
+                  <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-[#D4D4D8]">
                     {tab.count}
                   </span>
                 )}

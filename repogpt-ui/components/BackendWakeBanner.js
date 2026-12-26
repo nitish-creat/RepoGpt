@@ -104,7 +104,7 @@ export default function BackendWakeBanner({
     <div
       role="status"
       aria-live="polite"
-      className="mb-6 rounded-2xl border border-secondary/25 bg-[#12182b]/85 backdrop-blur-md px-4 py-3.5 text-sm text-[#dfe2f3] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      className="mb-6 rounded-2xl border border-secondary/25 bg-[#15181D]/85 backdrop-blur-md px-4 py-3.5 text-sm text-[#F4F4F5] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
     >
       <div className="flex items-start sm:items-center gap-3">
         <div className="w-8 h-8 rounded-xl bg-secondary/15 border border-secondary/25 flex items-center justify-center shrink-0 text-secondary">
@@ -120,7 +120,7 @@ export default function BackendWakeBanner({
               ? "Backend is still starting up"
               : "Backend is waking up from sleep…"}
           </p>
-          <p className="text-xs text-[#cbc3d7]/85 mt-0.5">
+          <p className="text-xs text-[#D4D4D8]/85 mt-0.5">
             Free-tier Spaces pause after inactivity; the first request can take up to ~60s.
           </p>
         </div>

@@ -1,53 +1,53 @@
 @import "tailwindcss";
 
 @theme {
-  /* Colors — Obsidian Command design system */
-  --color-background: #0a0e1a;
-  --color-surface: #0f131f;
-  --color-surface-dim: #0f131f;
-  --color-surface-bright: #353946;
-  --color-surface-container-lowest: #0a0e1a;
-  --color-surface-container-low: #171b28;
-  --color-surface-container: #1b1f2c;
-  --color-surface-container-high: #262a37;
-  --color-surface-container-highest: #313442;
-  --color-on-surface: #dfe2f3;
-  --color-on-surface-variant: #cbc3d7;
-  --color-on-background: #dfe2f3;
-  --color-outline: #958ea0;
-  --color-outline-variant: #494454;
+  /* Colors — Dark Brand App Shell & Workspace (black / blue / white) */
+  --color-background: #07080a;
+  --color-surface: #0e1013;
+  --color-surface-dim: #0e1013;
+  --color-surface-bright: #1c2027;
+  --color-surface-container-lowest: #07080a;
+  --color-surface-container-low: #0e1013;
+  --color-surface-container: #15181d;
+  --color-surface-container-high: #1c2027;
+  --color-surface-container-highest: #252a34;
+  --color-on-surface: #f4f4f5;
+  --color-on-surface-variant: #a1a1aa;
+  --color-on-background: #f4f4f5;
+  --color-outline: #71717a;
+  --color-outline-variant: rgba(255, 255, 255, 0.14);
 
-  --color-primary: #d0bcff;
-  --color-on-primary: #3c0091;
-  --color-primary-container: #a078ff;
-  --color-on-primary-container: #340080;
-  --color-inverse-primary: #6d3bd7;
+  --color-primary: #60a5fa;
+  --color-on-primary: #07080a;
+  --color-primary-container: #2563eb;
+  --color-on-primary-container: #ffffff;
+  --color-inverse-primary: #1d4ed8;
 
-  --color-secondary: #5de6ff;
-  --color-on-secondary: #00363e;
-  --color-secondary-container: #00cbe6;
-  --color-on-secondary-container: #00515d;
+  --color-secondary: #3b82f6;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #2563eb;
+  --color-on-secondary-container: #ffffff;
 
-  --color-tertiary: #c0c1ff;
-  --color-on-tertiary: #1000a9;
-  --color-tertiary-container: #8083ff;
-  --color-on-tertiary-container: #0d0096;
+  --color-tertiary: #93c5fd;
+  --color-on-tertiary: #07080a;
+  --color-tertiary-container: #1e3a8a;
+  --color-on-tertiary-container: #f4f4f5;
 
-  --color-error: #ffb4ab;
-  --color-on-error: #690005;
-  --color-error-container: #93000a;
-  --color-on-error-container: #ffdad6;
+  --color-error: #f87171;
+  --color-on-error: #07080a;
+  --color-error-container: rgba(248, 113, 113, 0.16);
+  --color-on-error-container: #fecaca;
 
   /* Fonts */
   --font-display: "Geist", "sans-serif";
   --font-body: "Geist", "sans-serif";
-  --font-code: "JetBrains Mono", "monospace";
+  --font-code: "Geist Mono", "JetBrains Mono", monospace;
 
   /* Radius */
-  --radius-sm: 0.125rem;
-  --radius-md: 0.25rem;
-  --radius-lg: 0.375rem;
-  --radius-xl: 0.5rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
 
   /* Spacing scale */
   --spacing-base: 4px;
@@ -66,72 +66,66 @@ body {
   font-family: var(--font-body);
 }
 
-/* Glassmorphism utilities */
+/* Restrained dark surfaces & focus containers */
 .glass-panel {
-  background: rgba(23, 27, 40, 0.6);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(14, 16, 19, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .glass-card {
-  background: rgba(38, 42, 55, 0.4);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: #15181d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .glass-input-container {
-  background: rgba(15, 19, 31, 0.6);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  transition: all 0.3s ease;
+  background: #0e1013;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease;
 }
 
 .glass-input-container:focus-within {
-  border-color: rgba(93, 230, 255, 0.5);
-  box-shadow: 0 0 20px rgba(93, 230, 255, 0.15);
-  background: rgba(15, 19, 31, 0.8);
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.3);
+  background: #15181d;
 }
 
 .btn-primary-gradient {
-  background: linear-gradient(135deg, #a078ff 0%, #6d3bd7 100%);
-  transition: all 0.2s ease;
+  background: #2563eb;
+  color: #ffffff;
+  transition: background-color 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
 }
 .btn-primary-gradient:hover {
-  box-shadow: 0 0 15px rgba(160, 120, 255, 0.3);
-  filter: brightness(1.1);
+  background: #1d4ed8;
 }
 
 .chip-glow {
-  transition: all 0.2s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
 }
 .chip-glow:hover {
-  border-color: rgba(93, 230, 255, 0.3);
-  background: rgba(93, 230, 255, 0.05);
+  border-color: rgba(96, 165, 250, 0.45);
+  background: rgba(37, 99, 235, 0.14);
 }
 
 .glow-node {
-  box-shadow: 0 0 20px rgba(139, 92, 246, 0.15);
-  transition: all 0.3s ease;
+  box-shadow: 0 0 20px rgba(37, 99, 235, 0.16);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 .glow-node:hover {
-  box-shadow: 0 0 30px rgba(93, 230, 255, 0.3);
-  border-color: rgba(93, 230, 255, 0.5);
+  box-shadow: 0 0 24px rgba(59, 130, 246, 0.28);
+  border-color: rgba(96, 165, 250, 0.5);
 }
 
 .line-glow {
-  stroke: #d0bcff;
+  stroke: #60a5fa;
   stroke-width: 2;
-  filter: drop-shadow(0 0 4px rgba(208, 188, 255, 0.5));
+  filter: drop-shadow(0 0 4px rgba(96, 165, 250, 0.45));
   animation: dash 20s linear infinite;
 }
 .line-glow-cyan {
-  stroke: #5de6ff;
+  stroke: #3b82f6;
   stroke-width: 2;
   stroke-dasharray: 5, 5;
-  filter: drop-shadow(0 0 4px rgba(93, 230, 255, 0.5));
+  filter: drop-shadow(0 0 4px rgba(59, 130, 246, 0.45));
   animation: dash 15s linear infinite reverse;
 }
 @keyframes dash {
@@ -145,8 +139,13 @@ body {
   background-size: 40px 40px;
 }
 
+.app-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
 .progress-gradient {
-  background: linear-gradient(90deg, var(--color-primary), var(--color-secondary));
+  background: linear-gradient(90deg, #2563eb, #60a5fa);
   background-size: 200% 100%;
   animation: gradient-move 2s linear infinite;
 }
@@ -171,7 +170,7 @@ body {
   background-color: var(--color-surface-container-high);
 }
 .file-tree-item.active {
-  background-color: rgba(139, 92, 246, 0.1);
+  background-color: rgba(37, 99, 235, 0.14);
   color: var(--color-primary);
   border-left: 2px solid var(--color-primary);
 }
@@ -362,12 +361,39 @@ body {
   }
 }
 
+.dashboard-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 20%),
+    rgba(96, 165, 250, 0.09),
+    transparent 65%
+  );
+  z-index: 1;
+}
+
+.dashboard-card:hover::before,
+.dashboard-card:focus-within::before {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .brand *,
-  .brand-ambient-drift {
+  .brand-ambient-drift,
+  .dashboard-card,
+  .dashboard-card::before,
+  .pulse-dot {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation: none !important;
+  }
+
+  .dashboard-card:hover::before {
+    opacity: 0;
   }
 
   .brand-cursor-active,

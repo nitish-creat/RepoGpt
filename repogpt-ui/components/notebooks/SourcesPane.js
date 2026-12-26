@@ -125,7 +125,7 @@ export default function SourcesPane({
       aria-label="Sources"
       className={`${
         isVisibleOnMobile ? "flex" : "hidden"
-      } lg:flex lg:col-span-3 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
+      } lg:flex lg:col-span-3 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#0E1013]/80 backdrop-blur-xl overflow-hidden`}
     >
       <div className="px-5 py-4 border-b border-white/10 space-y-1 shrink-0">
         <div className="flex items-center justify-between gap-2">
@@ -135,14 +135,14 @@ export default function SourcesPane({
           </div>
           <span
             className={`text-xs font-mono ${
-              sources.length >= maxSources ? "text-amber-300" : "text-[#958ea0]"
+              sources.length >= maxSources ? "text-amber-300" : "text-[#A1A1AA]"
             }`}
           >
             {sources.length} / {maxSources}
           </span>
         </div>
         {usage && (
-          <p className="text-[11px] font-mono text-[#958ea0]">
+          <p className="text-[11px] font-mono text-[#A1A1AA]">
             Account: {usage.sources}/{usage.maxSourcesPerUser} sources ·{" "}
             {Number(usage.chunks || 0).toLocaleString()}/
             {Number(usage.maxChunksPerUser || 0).toLocaleString()} chunks
@@ -151,7 +151,7 @@ export default function SourcesPane({
       </div>
 
       {/* Add source controls */}
-      <div className="p-4 border-b border-white/10 bg-[#0d101b]/70 space-y-3 shrink-0">
+      <div className="p-4 border-b border-white/10 bg-[#0E1013]/70 space-y-3 shrink-0">
         <div
           role="tablist"
           aria-label="Source type"
@@ -168,7 +168,7 @@ export default function SourcesPane({
             className={`py-1.5 px-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               addMode === "repo"
                 ? "bg-primary-container text-white"
-                : "text-[#cbc3d7] hover:text-white"
+                : "text-[#D4D4D8] hover:text-white"
             }`}
           >
             <Link2 size={14} aria-hidden="true" />
@@ -185,7 +185,7 @@ export default function SourcesPane({
             className={`py-1.5 px-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               addMode === "document"
                 ? "bg-primary-container text-white"
-                : "text-[#cbc3d7] hover:text-white"
+                : "text-[#D4D4D8] hover:text-white"
             }`}
           >
             <FileText size={14} aria-hidden="true" />
@@ -210,7 +210,7 @@ export default function SourcesPane({
                 }}
                 placeholder="https://github.com/owner/repo"
                 disabled={submitting}
-                className="flex-1 min-w-0 rounded-xl bg-[#0a0e1a] border border-white/15 px-3 py-2 text-sm text-white placeholder:text-[#958ea0] focus:outline-none focus:border-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 disabled:opacity-50"
+                className="flex-1 min-w-0 rounded-xl bg-[#07080A] border border-white/15 px-3 py-2 text-sm text-white placeholder:text-[#A1A1AA] focus:outline-none focus:border-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 disabled:opacity-50"
               />
               <button
                 type="submit"
@@ -253,7 +253,7 @@ export default function SourcesPane({
             className={`rounded-xl border-2 border-dashed p-3.5 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               isDragging
                 ? "border-secondary bg-secondary/10"
-                : "border-white/15 bg-[#0a0e1a]/70 hover:border-white/30"
+                : "border-white/15 bg-[#07080A]/70 hover:border-white/30"
             } ${submitting ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
           >
             <input
@@ -269,18 +269,18 @@ export default function SourcesPane({
               }}
             />
             {submitting ? (
-              <div className="flex items-center justify-center gap-2 py-1 text-sm text-[#dfe2f3]">
+              <div className="flex items-center justify-center gap-2 py-1 text-sm text-[#F4F4F5]">
                 <Loader2 size={16} className="animate-spin text-primary" aria-hidden="true" />
                 <span>Uploading document…</span>
               </div>
             ) : (
               <div className="space-y-1">
                 <UploadCloud size={18} className="text-primary mx-auto" aria-hidden="true" />
-                <p className="text-sm text-[#dfe2f3]">
+                <p className="text-sm text-[#F4F4F5]">
                   <span className="text-primary font-medium">Upload PDF/DOCX/TXT/MD</span>{" "}
                   or drop file
                 </p>
-                <p className="text-xs text-[#958ea0]">Max 10 MB per document</p>
+                <p className="text-xs text-[#A1A1AA]">Max 10 MB per document</p>
               </div>
             )}
           </div>
@@ -337,13 +337,13 @@ export default function SourcesPane({
           <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center my-2">
             <FolderGit2
               size={24}
-              className="text-[#958ea0] mx-auto mb-2.5"
+              className="text-[#A1A1AA] mx-auto mb-2.5"
               aria-hidden="true"
             />
-            <p className="text-sm font-medium text-[#dfe2f3]">
+            <p className="text-sm font-medium text-[#F4F4F5]">
               No sources yet
             </p>
-            <p className="mt-1 text-sm text-[#958ea0] leading-relaxed">
+            <p className="mt-1 text-sm text-[#A1A1AA] leading-relaxed">
               Add a public GitHub repo or upload a document above to start querying.
             </p>
           </div>
@@ -369,7 +369,7 @@ export default function SourcesPane({
                 className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
                   highlightedSourceId === src.id
                     ? "border-secondary/60 bg-secondary/[0.08] ring-1 ring-secondary/40"
-                    : "border-white/10 bg-[#171b2d]/75"
+                    : "border-white/10 bg-[#15181D]/75"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
@@ -396,7 +396,7 @@ export default function SourcesPane({
                           queuedPosition={src.queued_position}
                         />
                         {statsLabel && (
-                          <span className="text-xs font-mono text-[#958ea0]">
+                          <span className="text-xs font-mono text-[#A1A1AA]">
                             {statsLabel}
                           </span>
                         )}
@@ -454,7 +454,7 @@ export default function SourcesPane({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="px-1.5 py-1 rounded-md text-[#cbc3d7] text-xs hover:bg-white/10 cursor-pointer"
+                          className="px-1.5 py-1 rounded-md text-[#D4D4D8] text-xs hover:bg-white/10 cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -464,7 +464,7 @@ export default function SourcesPane({
                         type="button"
                         onClick={() => setConfirmDeleteId(src.id)}
                         aria-label={`Delete ${src.title}`}
-                        className="p-1.5 rounded-lg text-[#958ea0] hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         <Trash2 size={15} aria-hidden="true" />
                       </button>
@@ -482,7 +482,7 @@ export default function SourcesPane({
                         }}
                       />
                     </div>
-                    <p className="text-xs text-[#958ea0]">
+                    <p className="text-xs text-[#A1A1AA]">
                       {src.status === "pending"
                         ? src.queued_position
                           ? `Queued (#${src.queued_position}) — starts automatically when a worker frees`

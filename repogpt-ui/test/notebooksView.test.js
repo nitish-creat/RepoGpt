@@ -1,11 +1,6 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...props }) =>
-    React.createElement("a", { href, ...props }, children),
-}));
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -18,124 +13,137 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     auth: {
-      getSession: async () => ({
-        data: { session: { access_token: "mock-token" } },
-      }),
       getUser: async () => ({
         data: { user: { email: "dev@example.com" } },
       }),
       onAuthStateChange: () => ({
         data: { subscription: { unsubscribe: vi.fn() } },
       }),
-      signOut: async () => ({}),
+      signOut: async () => ({ error: null }),
     },
   }),
 }));
 
-import { listNotebooks } from "@/lib/api";
 import NotebooksView from "@/components/notebooks/NotebooksView";
 
 describe("NotebooksView", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("renders loading skeleton state", () => {
     const html = renderToStaticMarkup(
-      React.createElement(NotebooksView, { initialLoading: true })
-    );
-    expect(html).toContain('aria-label="Loading notebooks"');
-    expect(html).toContain("New notebook");
-  });
-
-  it("renders empty state when mocked fetch returns []", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => [],
+      React.createElement(NotebooksView, {
+        initialLoading: true,
+        initialNotebooks: [],
       })
     );
 
-    const notebooks = await listNotebooks();
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Your notebooks");
+  });
+
+  it("renders empty state when loaded with []", () => {
     const html = renderToStaticMarkup(
       React.createElement(NotebooksView, {
-        initialNotebooks: notebooks,
         initialLoading: false,
+        initialNotebooks: [],
+        initialMe: {
+          usage: { notebooks: 0, queries_today: 0, chunks: 0 },
+          limits: { max_notebooks_per_user: 10, max_queries_per_day: 50 },
+        },
       })
     );
 
     expect(html).toContain("Create your first notebook");
-    expect(html).toContain("0 / 10 notebooks");
-    expect(html).toContain("Delete my data");
-    expect(html).toContain('/privacy');
-    expect(html).toContain('/terms');
-    expect(html).not.toContain("Legacy repo chat");
+    expect(html).toContain("Paste a GitHub repo");
+    expect(html).toContain("Drop a document");
+    expect(html).toContain("Start an empty notebook");
+    expect(html).toContain("0 / 10");
+    expect(html).toContain("0 / 50");
+    expect(html).toContain("Privacy &amp; Data");
   });
 
-  it("renders notebook cards when mocked fetch returns notebooks", async () => {
-    const mockData = [
-      {
-        id: "11111111-1111-1111-1111-111111111111",
-        title: "Auth Architecture",
-        description: "Supabase JWT + FastAPI dependency check",
-        source_count: 2,
-        created_at: "2026-12-20T10:00:00Z",
-        updated_at: "2026-12-20T10:00:00Z",
-      },
-    ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => mockData,
-      })
-    );
-
-    const notebooks = await listNotebooks();
+  it("renders Continue featured card, standard cards, real quota meters, and never shows 'No description'", () => {
     const html = renderToStaticMarkup(
       React.createElement(NotebooksView, {
-        initialNotebooks: notebooks,
         initialLoading: false,
+        initialMe: {
+          usage: { notebooks: 2, queries_today: 7, chunks: 1240 },
+          limits: { max_notebooks_per_user: 10, max_queries_per_day: 50 },
+        },
+        initialNotebooks: [
+          {
+            id: "nb-older",
+            title: "Backend Architecture",
+            description: null,
+            source_count: 1,
+            created_at: "2026-04-01T10:00:00Z",
+            updated_at: "2026-04-02T10:00:00Z",
+            stats: {
+              source_count: 1,
+              repo_count: 1,
+              document_count: 0,
+              chunk_count: 420,
+              active_jobs: 0,
+              failed_sources: 0,
+              last_activity_at: "2026-04-02T10:00:00Z",
+              overview_status: "none",
+              overview_snippet: null,
+              mindmap_preview: [],
+            },
+          },
+          {
+            id: "nb-active",
+            title: "RepoGPT Core",
+            description: "",
+            source_count: 2,
+            created_at: "2026-04-01T10:00:00Z",
+            updated_at: "2026-04-12T10:00:00Z",
+            stats: {
+              source_count: 2,
+              repo_count: 1,
+              document_count: 1,
+              chunk_count: 820,
+              active_jobs: 1,
+              failed_sources: 0,
+              last_activity_at: "2026-04-12T12:00:00Z",
+              overview_status: "ready",
+              overview_snippet: "FastAPI backend with pgvector hybrid retrieval.",
+              mindmap_preview: [
+                { id: "n1", label: "Core", depth: 0, parent_id: null },
+                { id: "n2", label: "Retrieval", depth: 1, parent_id: "n1" },
+              ],
+            },
+          },
+        ],
       })
     );
 
-    expect(html).toContain("Auth Architecture");
-    expect(html).toContain("Supabase JWT + FastAPI dependency check");
-    expect(html).toContain("2 sources");
-    expect(html).toContain(
-      '/app/notebooks/11111111-1111-1111-1111-111111111111'
-    );
+    expect(html).toContain("Continue");
+    expect(html).toContain('data-notebook-card="continue"');
+    expect(html).toContain("RepoGPT Core");
+    expect(html).toContain("Backend Architecture");
+    expect(html).toContain("FastAPI backend with pgvector hybrid retrieval.");
+    expect(html).toContain("Indexing");
+    expect(html).toContain("1 repo · 1 doc · 820 chunks");
+    expect(html).toContain("2 / 10");
+    expect(html).toContain("7 / 50");
+    expect(html).toContain("1,240 chunks indexed");
+    expect(html).toContain("/app/notebooks/nb-active");
+    expect(html).toContain("/app/notebooks/nb-older");
+    expect(html).not.toContain("No description");
+    // Only a single primary New notebook button in the header (not duplicated in sidebar)
+    const newMatches = html.match(/>New notebook</g) || [];
+    expect(newMatches.length).toBe(1);
   });
 
-  it("renders error state with Retry when mocked fetch fails", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        json: async () => ({ detail: "Database temporarily down" }),
-      })
-    );
-
-    let errMsg = "";
-    try {
-      await listNotebooks();
-    } catch (err) {
-      errMsg = err.message;
-    }
-
+  it("renders error state with Retry when fetch fails", () => {
     const html = renderToStaticMarkup(
       React.createElement(NotebooksView, {
+        initialLoading: false,
         initialNotebooks: [],
-        initialLoading: false,
-        initialError: errMsg,
+        initialError: "Database temporarily down",
       })
     );
 
-    expect(html).toContain("Unable to load notebooks");
+    expect(html).toContain("Could not load notebooks");
     expect(html).toContain("Database temporarily down");
     expect(html).toContain("Retry");
   });

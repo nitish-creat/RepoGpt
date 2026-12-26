@@ -24,7 +24,7 @@ import MessageContent from "@/components/MessageContent";
 const MindMapCanvas = dynamic(() => import("@/components/notebooks/MindMap"), {
   ssr: false,
   loading: () => (
-    <div className="h-full w-full rounded-xl bg-[#0a0e1a] border border-white/10 flex items-center justify-center text-sm text-[#958ea0]">
+    <div className="h-full w-full rounded-xl bg-[#07080A] border border-white/10 flex items-center justify-center text-sm text-[#A1A1AA]">
       Loading mind map…
     </div>
   ),
@@ -35,7 +35,7 @@ const ArchitectureCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-full w-full rounded-xl bg-[#0a0e1a] border border-white/10 flex items-center justify-center text-sm text-[#958ea0]">
+      <div className="h-full w-full rounded-xl bg-[#07080A] border border-white/10 flex items-center justify-center text-sm text-[#A1A1AA]">
         Loading architecture diagram…
       </div>
     ),
@@ -189,14 +189,14 @@ export default function StudioPane({
       aria-label="Studio"
       className={`${
         isVisibleOnMobile ? "flex" : "hidden"
-      } lg:flex lg:col-span-4 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
+      } lg:flex lg:col-span-4 flex-col min-h-[420px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#0E1013]/80 backdrop-blur-xl overflow-hidden`}
     >
       <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <StickyNote size={17} className="text-tertiary" aria-hidden="true" />
           <h2 className="text-base font-semibold text-white">Studio</h2>
         </div>
-        <span className="text-xs font-mono text-[#958ea0]">
+        <span className="text-xs font-mono text-[#A1A1AA]">
           {notes.length} {notes.length === 1 ? "note" : "notes"}
         </span>
       </div>
@@ -207,7 +207,7 @@ export default function StudioPane({
 
       <div className="flex-1 overflow-y-auto p-4 space-y-5">
         {/* Overview & Suggested Questions Card */}
-        <div className="rounded-xl border border-white/10 bg-[#15192b]/85 p-4 space-y-3.5">
+        <div className="rounded-xl border border-white/10 bg-[#15181D]/85 p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles size={16} className="text-secondary shrink-0" aria-hidden="true" />
@@ -218,7 +218,7 @@ export default function StudioPane({
                 type="button"
                 disabled={ovStatus === "pending"}
                 onClick={onRegenerateOverview}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
               >
                 <RefreshCw
                   size={13}
@@ -231,13 +231,13 @@ export default function StudioPane({
           </div>
 
           {!hasActiveSources && (
-            <p className="text-sm text-[#958ea0] leading-relaxed">
+            <p className="text-sm text-[#A1A1AA] leading-relaxed">
               Add and enable a source to auto-generate an overview and suggested questions.
             </p>
           )}
 
           {hasActiveSources && ovStatus === "none" && (
-            <p className="text-sm text-[#958ea0] leading-relaxed">
+            <p className="text-sm text-[#A1A1AA] leading-relaxed">
               No overview generated yet. Click Generate to summarize your enabled sources.
             </p>
           )}
@@ -285,12 +285,12 @@ export default function StudioPane({
                 </div>
               )}
 
-              <div className="text-sm text-[#dfe2f3] leading-relaxed">
+              <div className="text-sm text-[#F4F4F5] leading-relaxed">
                 <MessageContent text={ovMarkdown} />
               </div>
 
               {overviewArtifact?.generated_at && (
-                <p className="text-xs font-mono text-[#958ea0]">
+                <p className="text-xs font-mono text-[#A1A1AA]">
                   {formatRelativeAge(overviewArtifact.generated_at)}
                 </p>
               )}
@@ -301,7 +301,7 @@ export default function StudioPane({
           {hasActiveSources && (
             <div className="pt-3 border-t border-white/10 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-[#dfe2f3]">
+                <span className="text-sm font-medium text-[#F4F4F5]">
                   Suggested questions
                 </span>
                 <button
@@ -309,7 +309,7 @@ export default function StudioPane({
                   disabled={qStatus === "pending"}
                   onClick={onRefreshQuestions}
                   aria-label="Refresh suggested questions"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <RefreshCw
                     size={13}
@@ -340,7 +340,7 @@ export default function StudioPane({
                       key={q}
                       type="button"
                       onClick={() => onQuestionClick?.(q)}
-                      className="text-left px-3 py-1.5 rounded-xl text-sm border border-white/10 bg-white/[0.04] text-[#dfe2f3] hover:border-secondary/50 hover:bg-secondary/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                      className="text-left px-3 py-1.5 rounded-xl text-sm border border-white/10 bg-white/[0.04] text-[#F4F4F5] hover:border-secondary/50 hover:bg-secondary/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                     >
                       {q}
                     </button>
@@ -349,7 +349,7 @@ export default function StudioPane({
               )}
 
               {qStatus === "none" && (
-                <p className="text-sm text-[#958ea0]">
+                <p className="text-sm text-[#A1A1AA]">
                   Click Refresh to generate tailored questions.
                 </p>
               )}
@@ -358,7 +358,7 @@ export default function StudioPane({
         </div>
 
         {/* Mind Map Card */}
-        <div className="rounded-xl border border-white/10 bg-[#15192b]/85 p-4 space-y-3">
+        <div className="rounded-xl border border-white/10 bg-[#15181D]/85 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Network size={16} className="text-primary shrink-0" aria-hidden="true" />
@@ -380,7 +380,7 @@ export default function StudioPane({
                   type="button"
                   disabled={mmStatus === "pending"}
                   onClick={onGenerateMindMap}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <RefreshCw
                     size={13}
@@ -394,20 +394,20 @@ export default function StudioPane({
           </div>
 
           {!hasActiveSources && (
-            <p className="text-sm text-[#958ea0] leading-relaxed">
+            <p className="text-sm text-[#A1A1AA] leading-relaxed">
               Add and enable a source to generate an interactive mind map.
             </p>
           )}
 
           {hasActiveSources && mmStatus === "none" && (
-            <p className="text-sm text-[#958ea0] leading-relaxed">
+            <p className="text-sm text-[#A1A1AA] leading-relaxed">
               Visualize key themes and relationships across your enabled sources.
             </p>
           )}
 
           {hasActiveSources && mmStatus === "pending" && (
             <div className="space-y-2.5" aria-label="Generating mind map">
-              <div className="flex items-center gap-2 text-sm text-[#cbc3d7]">
+              <div className="flex items-center gap-2 text-sm text-[#D4D4D8]">
                 <Loader2 size={14} className="animate-spin text-primary" aria-hidden="true" />
                 <span>Generating mind map…</span>
               </div>
@@ -460,7 +460,7 @@ export default function StudioPane({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#958ea0]">
+              <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#A1A1AA]">
                 <span>
                   {mmTitle} · {mmNodes.length} nodes
                 </span>
@@ -473,7 +473,7 @@ export default function StudioPane({
         </div>
 
         {/* Architecture Diagram Card */}
-        <div className="rounded-xl border border-white/10 bg-[#15192b]/85 p-4 space-y-3">
+        <div className="rounded-xl border border-white/10 bg-[#15181D]/85 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Workflow size={16} className="text-secondary shrink-0" aria-hidden="true" />
@@ -495,7 +495,7 @@ export default function StudioPane({
                   type="button"
                   disabled={archStatus === "pending" || !canGenerateArch}
                   onClick={() => onGenerateArchitecture?.(activeArchRepo.id)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <RefreshCw
                     size={13}
@@ -517,7 +517,7 @@ export default function StudioPane({
                 id="arch-repo-picker"
                 value={activeArchRepoId || ""}
                 onChange={(e) => onSelectArchSourceId?.(e.target.value)}
-                className="w-full rounded-lg bg-[#0a0e1a] border border-white/15 px-2.5 py-1.5 text-xs font-mono text-[#dfe2f3] focus:outline-none focus:border-secondary"
+                className="w-full rounded-lg bg-[#07080A] border border-white/15 px-2.5 py-1.5 text-xs font-mono text-[#F4F4F5] focus:outline-none focus:border-secondary"
               >
                 {repoSources.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -529,13 +529,13 @@ export default function StudioPane({
           )}
 
           {repoSources.length === 0 && (
-            <p className="text-sm text-[#958ea0] leading-relaxed">
+            <p className="text-sm text-[#A1A1AA] leading-relaxed">
               Add a GitHub repo to see its architecture.
             </p>
           )}
 
           {activeArchRepo && archStatus === "none" && (
-            <p className="text-sm text-[#958ea0] leading-relaxed">
+            <p className="text-sm text-[#A1A1AA] leading-relaxed">
               {canGenerateArch
                 ? "Parse real imports and visualize modules, layers, and entry points."
                 : "Enable and finish indexing this repository to generate its architecture diagram."}
@@ -544,7 +544,7 @@ export default function StudioPane({
 
           {activeArchRepo && archStatus === "pending" && (
             <div className="space-y-2.5" aria-label="Generating architecture diagram">
-              <div className="flex items-center gap-2 text-sm text-[#cbc3d7]">
+              <div className="flex items-center gap-2 text-sm text-[#D4D4D8]">
                 <Loader2 size={14} className="animate-spin text-secondary" aria-hidden="true" />
                 <span>Analyzing repository imports…</span>
               </div>
@@ -598,7 +598,7 @@ export default function StudioPane({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#958ea0]">
+              <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#A1A1AA]">
                 <span>
                   {archData?.repo} · {archGroupCount} modules · {archData?.stats?.edges || 0} edges
                 </span>
@@ -633,7 +633,7 @@ export default function StudioPane({
 
           {/* Briefing Output Card */}
           {bStatus !== "none" && (
-            <div className="rounded-xl border border-secondary/25 bg-[#12182b]/90 p-3.5 space-y-3">
+            <div className="rounded-xl border border-secondary/25 bg-[#15181D]/90 p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-white">Briefing</span>
                 {bStatus === "ready" && bMarkdown && (
@@ -641,7 +641,7 @@ export default function StudioPane({
                     <button
                       type="button"
                       onClick={() => handleCopyBriefing(bMarkdown)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       {copiedBriefing ? (
                         <>
@@ -694,7 +694,7 @@ export default function StudioPane({
               )}
 
               {bStatus === "ready" && bMarkdown && (
-                <div className="text-sm text-[#dfe2f3] leading-relaxed">
+                <div className="text-sm text-[#F4F4F5] leading-relaxed">
                   <MessageContent text={bMarkdown} />
                 </div>
               )}
@@ -727,10 +727,10 @@ export default function StudioPane({
                 }
               }}
               placeholder="Write a note, decision, or snippet…"
-              className="w-full rounded-xl bg-[#0a0e1a] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-[#958ea0] focus:outline-none focus:border-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 resize-y"
+              className="w-full rounded-xl bg-[#07080A] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-[#A1A1AA] focus:outline-none focus:border-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 resize-y"
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-[#958ea0]">Ctrl+Enter to save</span>
+              <span className="text-xs text-[#A1A1AA]">Ctrl+Enter to save</span>
               <button
                 type="submit"
                 disabled={addingNote || !noteDraft.trim()}
@@ -773,7 +773,7 @@ export default function StudioPane({
 
           {!notesLoading && !notesError && notes.length === 0 && (
             <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-5 text-center">
-              <p className="text-sm text-[#958ea0]">
+              <p className="text-sm text-[#A1A1AA]">
                 No notes yet. Save key insights or assistant answers above.
               </p>
             </div>
@@ -786,7 +786,7 @@ export default function StudioPane({
                 return (
                   <li
                     key={note.id}
-                    className={`rounded-xl border border-white/10 bg-[#171b2d]/80 p-3.5 group transition-opacity ${
+                    className={`rounded-xl border border-white/10 bg-[#15181D]/80 p-3.5 group transition-opacity ${
                       note._optimistic ? "opacity-70" : "opacity-100"
                     }`}
                   >
@@ -798,7 +798,7 @@ export default function StudioPane({
                         aria-label="Include note in briefing"
                         className="mt-1 accent-secondary shrink-0 cursor-pointer"
                       />
-                      <p className="text-sm text-[#dfe2f3] whitespace-pre-wrap break-words flex-1 leading-relaxed">
+                      <p className="text-sm text-[#F4F4F5] whitespace-pre-wrap break-words flex-1 leading-relaxed">
                         {note.content}
                       </p>
                       <button
@@ -806,7 +806,7 @@ export default function StudioPane({
                         onClick={() => onDeleteNote?.(note)}
                         aria-label="Delete note"
                         title="Delete note"
-                        className="p-1.5 rounded-lg text-[#958ea0] hover:text-error hover:bg-error/10 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-error hover:bg-error/10 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         <Trash2 size={15} aria-hidden="true" />
                       </button>
@@ -825,15 +825,15 @@ export default function StudioPane({
           role="dialog"
           aria-modal="true"
           aria-label={`Mind map: ${mmTitle}`}
-          className="fixed inset-0 z-50 bg-[#05060c]/85 backdrop-blur-md p-3 sm:p-6 flex items-center justify-center"
+          className="fixed inset-0 z-50 bg-[#07080A]/85 backdrop-blur-md p-3 sm:p-6 flex items-center justify-center"
         >
-          <div className="w-full h-[92vh] max-w-[1600px] rounded-2xl border border-white/15 bg-[#0b0f1c] flex flex-col overflow-hidden shadow-2xl">
+          <div className="w-full h-[92vh] max-w-[1600px] rounded-2xl border border-white/15 bg-[#0E1013] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base font-semibold text-white truncate">
                   {mmTitle}
                 </h2>
-                <p className="text-xs font-mono text-[#958ea0]">
+                <p className="text-xs font-mono text-[#A1A1AA]">
                   {mmNodes.length} nodes · Scroll to zoom, drag to pan, click chevron to collapse
                 </p>
               </div>
@@ -841,7 +841,7 @@ export default function StudioPane({
                 type="button"
                 onClick={() => setMindMapOpen(false)}
                 aria-label="Close full screen mind map"
-                className="p-2 rounded-lg border border-white/10 text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
+                className="p-2 rounded-lg border border-white/10 text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
               >
                 <X size={18} aria-hidden="true" />
               </button>
@@ -868,15 +868,15 @@ export default function StudioPane({
           role="dialog"
           aria-modal="true"
           aria-label={`Architecture: ${archData?.repo || "repository"}`}
-          className="fixed inset-0 z-50 bg-[#05060c]/85 backdrop-blur-md p-3 sm:p-6 flex items-center justify-center"
+          className="fixed inset-0 z-50 bg-[#07080A]/85 backdrop-blur-md p-3 sm:p-6 flex items-center justify-center"
         >
-          <div className="w-full h-[92vh] max-w-[1600px] rounded-2xl border border-white/15 bg-[#0b0f1c] flex flex-col overflow-hidden shadow-2xl">
+          <div className="w-full h-[92vh] max-w-[1600px] rounded-2xl border border-white/15 bg-[#0E1013] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base font-semibold text-white truncate">
                   Architecture: {archData?.repo}
                 </h2>
-                <p className="text-xs text-[#958ea0] truncate">
+                <p className="text-xs text-[#A1A1AA] truncate">
                   {archData?.summary ||
                     `${archData?.stats?.files || 0} files · ${archGroupCount} modules · ${archData?.stats?.edges || 0} edges`}
                 </p>
@@ -885,7 +885,7 @@ export default function StudioPane({
                 type="button"
                 onClick={() => setArchOpen(false)}
                 aria-label="Close full screen architecture diagram"
-                className="p-2 rounded-lg border border-white/10 text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
+                className="p-2 rounded-lg border border-white/10 text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
               >
                 <X size={18} aria-hidden="true" />
               </button>

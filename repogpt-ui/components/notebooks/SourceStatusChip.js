@@ -11,13 +11,13 @@ const STATUS_STYLES = {
   },
   processing: {
     label: "Processing",
-    classes: "bg-secondary/15 text-secondary border-secondary/35",
+    classes: "bg-[#2563EB]/15 text-[#60A5FA] border-[#60A5FA]/40",
     Icon: Loader2,
     spin: true,
   },
   ready: {
     label: "Ready",
-    classes: "bg-emerald-500/15 text-emerald-300 border-emerald-400/30",
+    classes: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35",
     Icon: CheckCircle2,
     spin: false,
   },

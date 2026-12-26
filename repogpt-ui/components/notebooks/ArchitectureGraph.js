@@ -59,7 +59,7 @@ function ArchGroupNode({ data, selected }) {
       onMouseLeave={() => data.onHoverNode?.(null)}
       onClick={() => data.onSelectGroup?.(data.id)}
       onDoubleClick={() => data.onDrillDown?.(data.id)}
-      className={`rounded-xl border px-3 py-2.5 backdrop-blur-md bg-[#11162a]/95 transition-all cursor-pointer select-none ${meta.nodeBorder} ${
+      className={`rounded-xl border px-3 py-2.5 backdrop-blur-md bg-[#15181D]/95 transition-all cursor-pointer select-none ${meta.nodeBorder} ${
         selected ? "ring-2 ring-secondary" : "hover:border-white/40"
       } ${data.dimmed ? "opacity-30" : "opacity-100"}`}
       style={{ width: 248, minHeight: 112 }}
@@ -84,7 +84,7 @@ function ArchGroupNode({ data, selected }) {
                 <span>Entry</span>
               </span>
             )}
-            <span className="text-[11px] font-mono text-[#958ea0]">
+            <span className="text-[11px] font-mono text-[#A1A1AA]">
               {data.file_count}f
             </span>
           </div>
@@ -94,7 +94,7 @@ function ArchGroupNode({ data, selected }) {
           {data.label}
         </p>
 
-        <p className="text-[11px] text-[#cbc3d7] leading-snug line-clamp-2">
+        <p className="text-[11px] text-[#D4D4D8] leading-snug line-clamp-2">
           {data.description}
         </p>
 
@@ -103,7 +103,7 @@ function ArchGroupNode({ data, selected }) {
             {data.externals.slice(0, 3).map((pkg) => (
               <span
                 key={pkg}
-                className="px-1.5 py-0.25 rounded bg-white/[0.06] text-[10px] font-mono text-[#958ea0] truncate max-w-[96px]"
+                className="px-1.5 py-0.25 rounded bg-white/[0.06] text-[10px] font-mono text-[#A1A1AA] truncate max-w-[96px]"
               >
                 {pkg}
               </span>
@@ -129,7 +129,7 @@ function ArchFileNode({ data, selected }) {
       onMouseEnter={() => data.onHoverNode?.(data.id)}
       onMouseLeave={() => data.onHoverNode?.(null)}
       onClick={() => data.onOpenFile?.(data.path)}
-      className={`rounded-xl border px-3 py-2 backdrop-blur-md bg-[#12182d]/95 transition-all cursor-pointer select-none ${
+      className={`rounded-xl border px-3 py-2 backdrop-blur-md bg-[#15181D]/95 transition-all cursor-pointer select-none ${
         data.is_entry ? "border-amber-400/45" : "border-sky-400/30"
       } ${selected ? "ring-2 ring-secondary" : "hover:border-secondary"} ${
         data.dimmed ? "opacity-30" : "opacity-100"
@@ -152,7 +152,7 @@ function ArchFileNode({ data, selected }) {
           <p className="text-xs font-mono font-medium text-white truncate" title={data.path}>
             {data.name}
           </p>
-          <p className="text-[11px] font-mono text-[#958ea0] truncate">
+          <p className="text-[11px] font-mono text-[#A1A1AA] truncate">
             {data.is_entry ? "entry point" : `${(data.imports || []).length} imports`}
           </p>
         </div>
@@ -376,7 +376,7 @@ function ArchitectureGraphInner({
         wrapperRef.current.querySelector(".react-flow__viewport") ||
         wrapperRef.current;
       const dataUrl = await toPng(target, {
-        backgroundColor: "#0a0e1a",
+        backgroundColor: "#07080A",
         pixelRatio: 2,
       });
       const safeRepo = repoTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -405,10 +405,10 @@ function ArchitectureGraphInner({
   }, [selectedGroup, edges, activeGroupMap]);
 
   return (
-    <div className="relative w-full h-full flex flex-col bg-[#0a0e1a] rounded-xl overflow-hidden border border-white/10">
+    <div className="relative w-full h-full flex flex-col bg-[#07080A] rounded-xl overflow-hidden border border-white/10">
       {/* Top breadcrumb + filters bar (full mode) */}
       {!compact && (
-        <div className="shrink-0 px-3 py-2 border-b border-white/10 bg-[#0d1120] flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 px-3 py-2 border-b border-white/10 bg-[#0E1013] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {drillGroup ? (
               <div className="flex items-center gap-2">
@@ -420,7 +420,7 @@ function ArchitectureGraphInner({
                   <ArrowLeft size={13} aria-hidden="true" />
                   <span>Back</span>
                 </button>
-                <span className="text-xs font-mono text-[#958ea0]">
+                <span className="text-xs font-mono text-[#A1A1AA]">
                   Overview /{" "}
                   <span className="text-secondary">{drillGroup.path}</span>
                 </span>
@@ -430,7 +430,7 @@ function ArchitectureGraphInner({
                 <div className="relative">
                   <Search
                     size={13}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#958ea0]"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#A1A1AA]"
                     aria-hidden="true"
                   />
                   <input
@@ -439,7 +439,7 @@ function ArchitectureGraphInner({
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Filter modules or files…"
                     aria-label="Filter modules or files"
-                    className="w-[180px] sm:w-[220px] rounded-lg bg-[#090d19] border border-white/15 pl-7 pr-2.5 py-1 text-xs text-white placeholder:text-[#958ea0] focus:outline-none focus:border-secondary"
+                    className="w-[180px] sm:w-[220px] rounded-lg bg-[#07080A] border border-white/15 pl-7 pr-2.5 py-1 text-xs text-white placeholder:text-[#A1A1AA] focus:outline-none focus:border-secondary"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
@@ -465,7 +465,7 @@ function ArchitectureGraphInner({
             )}
           </div>
           {!drillGroup && (
-            <span className="text-[11px] font-mono text-[#958ea0] shrink-0">
+            <span className="text-[11px] font-mono text-[#A1A1AA] shrink-0">
               Double-click a module to inspect files
             </span>
           )}
@@ -494,22 +494,22 @@ function ArchitectureGraphInner({
           {showMiniMap && (
             <MiniMap
               nodeColor="rgba(129,140,248,0.55)"
-              maskColor="rgba(7,7,13,0.72)"
-              className="!bg-[#0f1322] !border !border-white/10 !rounded-lg"
+              maskColor="rgba(7,8,10,0.82)"
+              className="!bg-[#0E1013] !border !border-white/10 !rounded-lg"
             />
           )}
 
           {/* Toolbar inside React Flow Panel layer */}
           <Panel
             position="top-right"
-            className="nodrag nopan flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#0d111f]/90 backdrop-blur-md p-1"
+            className="nodrag nopan flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#0E1013]/90 backdrop-blur-md p-1"
           >
             <button
               type="button"
               onClick={() => zoomIn?.({ duration: 150 })}
               aria-label="Zoom in"
               title="Zoom in"
-              className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+              className="p-1.5 rounded-md text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
             >
               <Plus size={14} aria-hidden="true" />
             </button>
@@ -518,7 +518,7 @@ function ArchitectureGraphInner({
               onClick={() => zoomOut?.({ duration: 150 })}
               aria-label="Zoom out"
               title="Zoom out"
-              className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+              className="p-1.5 rounded-md text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
             >
               <Minus size={14} aria-hidden="true" />
             </button>
@@ -527,7 +527,7 @@ function ArchitectureGraphInner({
               onClick={handleFit}
               aria-label="Fit view"
               title="Fit view"
-              className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+              className="p-1.5 rounded-md text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
             >
               <Maximize2 size={14} aria-hidden="true" />
             </button>
@@ -539,7 +539,7 @@ function ArchitectureGraphInner({
                   onClick={() => setDirection((d) => (d === "TB" ? "LR" : "TB"))}
                   aria-label="Toggle layout direction"
                   title="Toggle TB/LR direction"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                 >
                   <ArrowRightLeft size={12} aria-hidden="true" />
                   <span>{direction}</span>
@@ -549,12 +549,12 @@ function ArchitectureGraphInner({
                   onClick={handleCopyMermaid}
                   aria-label="Copy as Mermaid"
                   title="Copy as Mermaid"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                 >
                   {copiedMermaid ? (
                     <>
-                      <Check size={12} className="text-emerald-300" aria-hidden="true" />
-                      <span className="text-emerald-300">Copied</span>
+                      <Check size={12} className="text-[#22C55E]" aria-hidden="true" />
+                      <span className="text-[#22C55E]">Copied</span>
                     </>
                   ) : (
                     <>
@@ -587,7 +587,7 @@ function ArchitectureGraphInner({
         {!compact && !drillGroup && selectedGroup && (
           <aside
             aria-label={`Module details: ${selectedGroup.label}`}
-            className="absolute top-3 left-3 bottom-3 z-20 w-[290px] max-w-[90vw] rounded-xl border border-white/15 bg-[#0f1426]/95 backdrop-blur-xl shadow-2xl p-4 flex flex-col gap-3 overflow-y-auto"
+            className="absolute top-3 left-3 bottom-3 z-20 w-[290px] max-w-[90vw] rounded-xl border border-white/15 bg-[#0E1013]/95 backdrop-blur-xl shadow-2xl p-4 flex flex-col gap-3 overflow-y-auto"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -601,7 +601,7 @@ function ArchitectureGraphInner({
                 <h3 className="text-sm font-semibold text-white leading-snug">
                   {selectedGroup.label}
                 </h3>
-                <p className="text-[11px] font-mono text-[#958ea0] truncate">
+                <p className="text-[11px] font-mono text-[#A1A1AA] truncate">
                   {selectedGroup.path}
                 </p>
               </div>
@@ -609,13 +609,13 @@ function ArchitectureGraphInner({
                 type="button"
                 aria-label="Close module details"
                 onClick={() => setSelectedGroupId(null)}
-                className="p-1 rounded-md text-[#958ea0] hover:text-white hover:bg-white/10 cursor-pointer"
+                className="p-1 rounded-md text-[#A1A1AA] hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
 
-            <p className="text-xs text-[#dfe2f3] leading-relaxed">
+            <p className="text-xs text-[#F4F4F5] leading-relaxed">
               {selectedGroup.description}
             </p>
 
@@ -646,7 +646,7 @@ function ArchitectureGraphInner({
 
             {selectedDeps.dependsOn.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[11px] font-mono uppercase text-[#958ea0]">
+                <p className="text-[11px] font-mono uppercase text-[#A1A1AA]">
                   Depends on
                 </p>
                 <ul className="space-y-1">
@@ -655,10 +655,10 @@ function ArchitectureGraphInner({
                       <button
                         type="button"
                         onClick={() => setSelectedGroupId(group.id)}
-                        className="w-full text-left px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-xs text-[#dfe2f3] flex items-center justify-between gap-2 cursor-pointer"
+                        className="w-full text-left px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-xs text-[#F4F4F5] flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <span className="truncate">{group.label}</span>
-                        <span className="text-[11px] font-mono text-[#958ea0]">
+                        <span className="text-[11px] font-mono text-[#A1A1AA]">
                           {weight}
                         </span>
                       </button>
@@ -670,7 +670,7 @@ function ArchitectureGraphInner({
 
             {selectedDeps.usedBy.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[11px] font-mono uppercase text-[#958ea0]">
+                <p className="text-[11px] font-mono uppercase text-[#A1A1AA]">
                   Used by
                 </p>
                 <ul className="space-y-1">
@@ -679,10 +679,10 @@ function ArchitectureGraphInner({
                       <button
                         type="button"
                         onClick={() => setSelectedGroupId(group.id)}
-                        className="w-full text-left px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-xs text-[#dfe2f3] flex items-center justify-between gap-2 cursor-pointer"
+                        className="w-full text-left px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-xs text-[#F4F4F5] flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <span className="truncate">{group.label}</span>
-                        <span className="text-[11px] font-mono text-[#958ea0]">
+                        <span className="text-[11px] font-mono text-[#A1A1AA]">
                           {weight}
                         </span>
                       </button>
@@ -695,14 +695,14 @@ function ArchitectureGraphInner({
             {Array.isArray(selectedGroup.externals) &&
               selectedGroup.externals.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-[11px] font-mono uppercase text-[#958ea0]">
+                  <p className="text-[11px] font-mono uppercase text-[#A1A1AA]">
                     External deps
                   </p>
                   <div className="flex flex-wrap gap-1">
                     {selectedGroup.externals.map((pkg) => (
                       <span
                         key={pkg}
-                        className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[11px] font-mono text-[#cbc3d7]"
+                        className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[11px] font-mono text-[#D4D4D8]"
                       >
                         {pkg}
                       </span>
@@ -713,7 +713,7 @@ function ArchitectureGraphInner({
 
             {(filesByGroup[selectedGroup.id] || []).some((f) => f.is_entry) && (
               <div className="space-y-1">
-                <p className="text-[11px] font-mono uppercase text-[#958ea0]">
+                <p className="text-[11px] font-mono uppercase text-[#A1A1AA]">
                   Entry files
                 </p>
                 <ul className="space-y-1">

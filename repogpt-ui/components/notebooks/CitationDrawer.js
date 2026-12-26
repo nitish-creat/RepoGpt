@@ -263,10 +263,10 @@ export default function CitationDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="citation-drawer-title"
-        className="relative z-10 w-full sm:w-[680px] sm:max-w-[92vw] h-full bg-[#0d101c] border-l border-white/10 shadow-[-20px_0_60px_rgba(0,0,0,0.75)] flex flex-col"
+        className="relative z-10 w-full sm:w-[680px] sm:max-w-[92vw] h-full bg-[#0E1013] border-l border-white/10 shadow-[-20px_0_60px_rgba(0,0,0,0.75)] flex flex-col"
       >
         {/* Header */}
-        <header className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-[#121628]/90 flex items-center justify-between gap-3 shrink-0">
+        <header className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-[#15181D]/90 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0 flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/25 flex items-center justify-center shrink-0 text-primary">
               {isDocCitation ? (
@@ -277,7 +277,7 @@ export default function CitationDrawer({
             </div>
             <div className="min-w-0">
               {citation.source_title && (
-                <p className="text-xs font-mono text-[#958ea0] truncate">
+                <p className="text-xs font-mono text-[#A1A1AA] truncate">
                   {citation.source_title}
                 </p>
               )}
@@ -302,7 +302,7 @@ export default function CitationDrawer({
               onClick={handleCopyPath}
               aria-label="Copy file path"
               title="Copy path"
-              className="p-2 rounded-lg text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="p-2 rounded-lg text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {copiedPath ? (
                 <Check size={16} className="text-secondary" aria-hidden="true" />
@@ -315,7 +315,7 @@ export default function CitationDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close citation viewer"
-              className="p-2 rounded-lg text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="p-2 rounded-lg text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <X size={18} aria-hidden="true" />
             </button>
@@ -323,7 +323,7 @@ export default function CitationDrawer({
         </header>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto bg-[#080b14]">
+        <div className="flex-1 overflow-y-auto bg-[#07080A]">
           {loading && (
             <div className="p-6 space-y-3 animate-pulse" aria-label="Loading file">
               <div className="h-4 w-1/3 rounded bg-white/10" />
@@ -358,7 +358,7 @@ export default function CitationDrawer({
           )}
 
           {!loading && !error && fileData && !fileData.content && (
-            <div className="p-8 text-center text-sm text-[#958ea0]">
+            <div className="p-8 text-center text-sm text-[#A1A1AA]">
               This source file is empty.
             </div>
           )}
@@ -372,12 +372,12 @@ export default function CitationDrawer({
                 <button
                   type="button"
                   onClick={() => setShowAllDoc(true)}
-                  className="text-sm text-[#cbc3d7] hover:text-white underline underline-offset-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+                  className="text-sm text-[#D4D4D8] hover:text-white underline underline-offset-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
                 >
                   View full extracted text
                 </button>
               </div>
-              <div className="rounded-xl border border-secondary/30 bg-secondary/[0.06] p-4 sm:p-5 text-sm text-[#dfe2f3] whitespace-pre-wrap leading-relaxed font-sans">
+              <div className="rounded-xl border border-secondary/30 bg-secondary/[0.06] p-4 sm:p-5 text-sm text-[#F4F4F5] whitespace-pre-wrap leading-relaxed font-sans">
                 {docSection.text || "No extracted text on this page."}
               </div>
             </div>
@@ -386,8 +386,8 @@ export default function CitationDrawer({
           {!loading && !error && fileData && fileData.content && (!isDocCitation || !docSection || showAllDoc) && (
             <div>
               {isDocCitation && docSection && (
-                <div className="px-4 py-2.5 border-b border-white/10 bg-[#121628]/60 flex items-center justify-between text-sm">
-                  <span className="text-[#cbc3d7]">Full extracted text</span>
+                <div className="px-4 py-2.5 border-b border-white/10 bg-[#15181D]/60 flex items-center justify-between text-sm">
+                  <span className="text-[#D4D4D8]">Full extracted text</span>
                   <button
                     type="button"
                     onClick={() => setShowAllDoc(false)}
@@ -399,7 +399,7 @@ export default function CitationDrawer({
               )}
 
               {windowRange.truncated && (
-                <div className="px-4 py-2.5 border-b border-white/10 bg-primary/10 flex flex-wrap items-center justify-between gap-2 text-sm text-[#dfe2f3]">
+                <div className="px-4 py-2.5 border-b border-white/10 bg-primary/10 flex flex-wrap items-center justify-between gap-2 text-sm text-[#F4F4F5]">
                   <span>
                     Showing lines {windowRange.sliceStart + 1}–{windowRange.sliceEnd} of{" "}
                     {lines.length}
@@ -432,10 +432,10 @@ export default function CitationDrawer({
                         className={`flex px-3 sm:px-4 ${
                           isHighlighted
                             ? "bg-primary/15 border-l-2 border-secondary text-white"
-                            : "text-[#cbc3d7]/85 hover:bg-white/[0.03]"
+                            : "text-[#D4D4D8]/85 hover:bg-white/[0.03]"
                         }`}
                       >
-                        <span className="select-none w-12 shrink-0 text-right pr-4 text-[#958ea0]/80">
+                        <span className="select-none w-12 shrink-0 text-right pr-4 text-[#A1A1AA]/80">
                           {lineNumber}
                         </span>
                         <code className="whitespace-pre flex-1">

@@ -37,11 +37,11 @@ import {
 } from "@/lib/mindmapLayout";
 
 const DEPTH_NODE_CLASSES = [
-  "border-primary/60 bg-[#1a1533]/95 text-white shadow-[0_0_24px_rgba(139,92,246,0.22)]",
-  "border-primary/35 bg-[#15172b]/95 text-[#ede8ff]",
-  "border-secondary/35 bg-[#121c2c]/95 text-[#d7f3ff]",
-  "border-emerald-400/30 bg-[#112023]/95 text-[#d5fbe9]",
-  "border-white/15 bg-[#151929]/95 text-[#dfe2f3]",
+  "border-primary/60 bg-[#15181D]/95 text-white shadow-[0_0_24px_rgba(37,99,235,0.18)]",
+  "border-primary/35 bg-[#15181D]/95 text-[#F4F4F5]",
+  "border-secondary/35 bg-[#15181D]/95 text-[#F4F4F5]",
+  "border-[#22C55E]/35 bg-[#15181D]/95 text-[#d5fbe9]",
+  "border-white/15 bg-[#1C2027]/95 text-[#F4F4F5]",
 ];
 
 function MindMapNode({ data, selected }) {
@@ -88,7 +88,7 @@ function MindMapNode({ data, selected }) {
               e.stopPropagation();
               data.onToggleCollapse?.(data.id);
             }}
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-mono text-[#dfe2f3] shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-mono text-[#F4F4F5] shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
           >
             {data.isCollapsed ? (
               <>
@@ -171,7 +171,7 @@ function MindMapInner({
         wrapperRef.current.querySelector(".react-flow__viewport") ||
         wrapperRef.current;
       const dataUrl = await toPng(target, {
-        backgroundColor: "#0a0e1a",
+        backgroundColor: "#07080A",
         pixelRatio: 2,
       });
       const safeTitle = String(title || "mindmap")
@@ -219,7 +219,7 @@ function MindMapInner({
   return (
     <div
       ref={wrapperRef}
-      className="relative w-full h-full bg-[#0a0e1a] rounded-xl overflow-hidden border border-white/10"
+      className="relative w-full h-full bg-[#07080A] rounded-xl overflow-hidden border border-white/10"
     >
       <ReactFlow
         nodes={flowNodes}
@@ -237,23 +237,23 @@ function MindMapInner({
         <Background color="rgba(255,255,255,0.06)" gap={20} size={1} />
         {showMiniMap && (
           <MiniMap
-            nodeColor="rgba(139,92,246,0.55)"
-            maskColor="rgba(7,7,13,0.72)"
-            className="!bg-[#0f1322] !border !border-white/10 !rounded-lg"
+            nodeColor="rgba(96,165,250,0.45)"
+            maskColor="rgba(7,8,10,0.82)"
+            className="!bg-[#0E1013] !border !border-white/10 !rounded-lg"
           />
         )}
 
         {/* Toolbar rendered inside React Flow Panel layer */}
         <Panel
           position="top-right"
-          className="nodrag nopan flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#0d111f]/90 backdrop-blur-md p-1"
+          className="nodrag nopan flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#0E1013]/90 backdrop-blur-md p-1"
         >
           <button
             type="button"
             onClick={() => zoomIn?.({ duration: 150 })}
             aria-label="Zoom in"
             title="Zoom in"
-            className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+            className="p-1.5 rounded-md text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
           >
             <Plus size={14} aria-hidden="true" />
           </button>
@@ -262,7 +262,7 @@ function MindMapInner({
             onClick={() => zoomOut?.({ duration: 150 })}
             aria-label="Zoom out"
             title="Zoom out"
-            className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+            className="p-1.5 rounded-md text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
           >
             <Minus size={14} aria-hidden="true" />
           </button>
@@ -271,7 +271,7 @@ function MindMapInner({
             onClick={handleFit}
             aria-label="Fit view"
             title="Fit view"
-            className="p-1.5 rounded-md text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+            className="p-1.5 rounded-md text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
           >
             <Maximize2 size={14} aria-hidden="true" />
           </button>
@@ -281,14 +281,14 @@ function MindMapInner({
               <button
                 type="button"
                 onClick={handleExpandAll}
-                className="px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                className="px-2 py-1 rounded-md text-xs text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
               >
                 Expand all
               </button>
               <button
                 type="button"
                 onClick={handleCollapseAll}
-                className="px-2 py-1 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                className="px-2 py-1 rounded-md text-xs text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
               >
                 Collapse all
               </button>
@@ -316,7 +316,7 @@ function MindMapInner({
       {detailNode && (detailNode.summary || detailSource) && (
         <div
           role="status"
-          className="absolute bottom-2.5 left-2.5 z-10 max-w-[340px] rounded-xl border border-white/15 bg-[#0f1324]/95 backdrop-blur-md p-3 shadow-xl space-y-1.5"
+          className="absolute bottom-2.5 left-2.5 z-10 max-w-[340px] rounded-xl border border-white/15 bg-[#0E1013]/95 backdrop-blur-md p-3 shadow-xl space-y-1.5"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs font-semibold text-white leading-snug">
@@ -327,14 +327,14 @@ function MindMapInner({
                 type="button"
                 aria-label="Close node details"
                 onClick={() => setSelectedNode(null)}
-                className="text-[#958ea0] hover:text-white cursor-pointer"
+                className="text-[#A1A1AA] hover:text-white cursor-pointer"
               >
                 <X size={13} aria-hidden="true" />
               </button>
             )}
           </div>
           {detailNode.summary && (
-            <p className="text-xs text-[#cbc3d7] leading-relaxed">
+            <p className="text-xs text-[#D4D4D8] leading-relaxed">
               {detailNode.summary}
             </p>
           )}

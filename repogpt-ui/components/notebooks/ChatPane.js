@@ -129,7 +129,7 @@ export default function ChatPane({
       aria-label="Chat"
       className={`${
         isVisibleOnMobile ? "flex" : "hidden"
-      } lg:flex lg:col-span-5 flex-col min-h-[460px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#111422]/80 backdrop-blur-xl overflow-hidden`}
+      } lg:flex lg:col-span-5 flex-col min-h-[460px] lg:min-h-0 rounded-2xl border border-white/10 bg-[#0E1013]/80 backdrop-blur-xl overflow-hidden`}
     >
       <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
@@ -152,7 +152,7 @@ export default function ChatPane({
                   type="button"
                   disabled={clearingChat}
                   onClick={() => setConfirmClear(false)}
-                  className="px-2 py-1 rounded-lg text-[#cbc3d7] text-sm hover:bg-white/10 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="px-2 py-1 rounded-lg text-[#D4D4D8] text-sm hover:bg-white/10 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Cancel
                 </button>
@@ -161,14 +161,14 @@ export default function ChatPane({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm text-[#958ea0] hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm text-[#A1A1AA] hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Trash2 size={13} aria-hidden="true" />
                 <span>Clear chat</span>
               </button>
             )
           )}
-          <span className="text-xs font-mono text-[#958ea0]">
+          <span className="text-xs font-mono text-[#A1A1AA]">
             {hasActiveSources ? "Grounded Q&A" : "Sources required"}
           </span>
         </div>
@@ -215,7 +215,7 @@ export default function ChatPane({
             <h3 className="text-base font-semibold text-white mb-1.5">
               Ask anything about your enabled sources
             </h3>
-            <p className="text-sm text-[#958ea0] max-w-[380px] leading-relaxed mb-6">
+            <p className="text-sm text-[#A1A1AA] max-w-[380px] leading-relaxed mb-6">
               {hasActiveSources
                 ? "Answers include file/line or document page citations that open right inside your workspace."
                 : "Add and enable a repository or document in the Sources pane to start asking questions."}
@@ -228,7 +228,7 @@ export default function ChatPane({
                   type="button"
                   disabled={!hasActiveSources || sending}
                   onClick={() => handleSuggestionClick(promptText)}
-                  className="px-3 py-1.5 rounded-full text-sm border border-white/10 bg-white/[0.04] text-[#dfe2f3] hover:border-primary/40 hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="px-3 py-1.5 rounded-full text-sm border border-white/10 bg-white/[0.04] text-[#F4F4F5] hover:border-primary/40 hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   {promptText}
                 </button>
@@ -256,7 +256,7 @@ export default function ChatPane({
                   className={`max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                     isUser
                       ? "bg-primary/20 border border-primary/30 text-white"
-                      : "w-full bg-[#171b2d]/90 border border-white/10 text-[#dfe2f3]"
+                      : "w-full bg-[#15181D]/90 border border-white/10 text-[#F4F4F5]"
                   } ${msg._optimistic ? "opacity-80" : ""}`}
                 >
                   {isUser ? (
@@ -274,12 +274,12 @@ export default function ChatPane({
                               disabled={savingMsgId === msg.id}
                               onClick={() => handleSaveToNotes(msg)}
                               aria-label="Save answer to notes"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs text-[#cbc3d7] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] border border-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
                               {savingMsgId === msg.id ? (
                                 <Loader2 size={12} className="animate-spin" aria-hidden="true" />
                               ) : savedMsgIds[msg.id] ? (
-                                <Check size={12} className="text-emerald-300" aria-hidden="true" />
+                                <Check size={12} className="text-[#22C55E]" aria-hidden="true" />
                               ) : (
                                 <BookmarkPlus size={12} aria-hidden="true" />
                               )}
@@ -293,7 +293,7 @@ export default function ChatPane({
                             (verified ? "verified" : "fabricated");
                           const badgeClass =
                             vTier === "verified"
-                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                              ? "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35"
                               : vTier === "exists"
                               ? "bg-sky-500/15 text-sky-200 border-sky-400/30"
                               : "bg-amber-500/15 text-amber-300 border-amber-400/30";
@@ -350,10 +350,10 @@ export default function ChatPane({
                                 onClick={() => clickable && onSelectCitation(cit)}
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
                                   !clickable
-                                    ? "bg-white/[0.02] border-white/10 text-[#958ea0] cursor-not-allowed"
+                                    ? "bg-white/[0.02] border-white/10 text-[#A1A1AA] cursor-not-allowed"
                                     : cTier === "exists"
                                     ? "bg-sky-500/[0.08] border-sky-400/25 text-sky-200 hover:border-sky-300/60 hover:bg-sky-500/15 cursor-pointer"
-                                    : "bg-white/[0.05] border-white/15 text-[#5de6ff] hover:border-secondary/60 hover:bg-secondary/10 cursor-pointer"
+                                    : "bg-white/[0.05] border-white/15 text-[#60A5FA] hover:border-secondary/60 hover:bg-secondary/10 cursor-pointer"
                                 }`}
                                 title={
                                   !clickable
@@ -385,7 +385,7 @@ export default function ChatPane({
 
         {sending && (
           <div className="flex items-start">
-            <div className="rounded-2xl bg-[#171b2d]/90 border border-white/10 px-4 py-3 text-sm text-[#cbc3d7] flex items-center gap-2.5">
+            <div className="rounded-2xl bg-[#15181D]/90 border border-white/10 px-4 py-3 text-sm text-[#D4D4D8] flex items-center gap-2.5">
               <Loader2
                 size={16}
                 className="animate-spin text-primary"
@@ -428,13 +428,13 @@ export default function ChatPane({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="p-4 border-t border-white/10 bg-[#0b0e18]/85 shrink-0"
+        className="p-4 border-t border-white/10 bg-[#0E1013]/85 shrink-0"
       >
         <div
           className={`rounded-xl border px-3.5 py-2.5 flex items-end gap-2.5 transition-colors ${
             hasActiveSources
-              ? "border-white/15 bg-[#121524] focus-within:border-secondary"
-              : "border-white/10 bg-[#121524]/60 opacity-75"
+              ? "border-white/15 bg-[#0E1013] focus-within:border-secondary"
+              : "border-white/10 bg-[#0E1013]/60 opacity-75"
           }`}
         >
           <label htmlFor="notebook-chat-input" className="sr-only">
@@ -459,7 +459,7 @@ export default function ChatPane({
                 ? "Ask a question about your enabled sources…"
                 : "Add and enable a source first"
             }
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-[#958ea0] focus:outline-none resize-none max-h-32 disabled:cursor-not-allowed py-1"
+            className="flex-1 bg-transparent text-sm text-white placeholder:text-[#A1A1AA] focus:outline-none resize-none max-h-32 disabled:cursor-not-allowed py-1"
           />
           <button
             type="submit"
@@ -474,7 +474,7 @@ export default function ChatPane({
             )}
           </button>
         </div>
-        <p className="mt-1.5 text-xs text-[#958ea0] flex items-center justify-between gap-2">
+        <p className="mt-1.5 text-xs text-[#A1A1AA] flex items-center justify-between gap-2">
           <span>
             {hasActiveSources
               ? "Enter to send · Shift+Enter for new line"
