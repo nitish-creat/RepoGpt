@@ -277,3 +277,155 @@ body {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Brand Foundation Tokens & Type Scale (Scoped to .brand — UI Phase 1)
+   Existing Obsidian Command tokens above remain untouched for /app/*.
+   ========================================================================== */
+@theme inline {
+  /* Colors */
+  --color-brand-ink: #0a0a0a;
+  --color-brand-bg: #f5f3ef;
+  --color-brand-surface: #ffffff;
+  --color-brand-accent: #2563eb;
+  --color-brand-accent-hover: #1d4ed8;
+  --color-brand-accent-dark: #3b82f6;
+  --color-brand-accent-dark-hi: #60a5fa;
+  --color-brand-blue-tint: #eff4ff;
+  --color-brand-blue-border: #dbe6fe;
+  --color-brand-muted: #6b6b6b;
+  --color-brand-border: #e5e2dc;
+  --color-brand-success: #16a34a;
+  --color-brand-warning: #d97706;
+  --color-brand-error: #dc2626;
+
+  /* 8px spacing grid */
+  --spacing-brand-1: 8px;
+  --spacing-brand-2: 16px;
+  --spacing-brand-3: 24px;
+  --spacing-brand-4: 32px;
+  --spacing-brand-6: 48px;
+  --spacing-brand-8: 64px;
+  --spacing-brand-12: 96px;
+  --spacing-brand-16: 128px;
+
+  /* Font families (resolved inside .brand via next/font variables) */
+  --font-brand-sans: var(--font-next-brand-sans), "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-brand-mono: var(--font-next-brand-mono), "Geist Mono", ui-monospace, monospace;
+  --font-brand-serif: var(--font-next-brand-serif), "Instrument Serif", Georgia, serif;
+
+  /* Radius scale */
+  --radius-brand-sm: 6px;
+  --radius-brand-md: 10px;
+  --radius-brand-lg: 16px;
+
+  /* Restrained shadows */
+  --shadow-brand-xs: 0 1px 2px rgba(10, 10, 10, 0.04);
+  --shadow-brand-sm: 0 2px 8px rgba(10, 10, 10, 0.06), 0 0 0 1px rgba(10, 10, 10, 0.04);
+  --shadow-brand-md: 0 12px 32px rgba(10, 10, 10, 0.08);
+}
+
+.brand {
+  --brand-ink: #0a0a0a;
+  --brand-bg: #f5f3ef;
+  --brand-surface: #ffffff;
+  --brand-accent: #2563eb;
+  --brand-accent-hover: #1d4ed8;
+  --brand-accent-dark: #3b82f6;
+  --brand-accent-dark-hi: #60a5fa;
+  --brand-blue-tint: #eff4ff;
+  --brand-blue-border: #dbe6fe;
+  --brand-muted: #6b6b6b;
+  --brand-border: #e5e2dc;
+  --brand-dark-surface: #141414;
+  --brand-dark-border: #262626;
+  --brand-dark-muted: #a1a1aa;
+  --brand-success: #16a34a;
+  --brand-warning: #d97706;
+  --brand-error: #dc2626;
+  --brand-error-bg: #fef2f2;
+  --brand-error-border: #fecaca;
+  --brand-layer-blue: #3b82f6;
+  --brand-layer-teal: #0d9488;
+  --brand-layer-violet: #7c3aed;
+  --brand-layer-amber: #d97706;
+  --brand-layer-rose: #e11d48;
+  --brand-layer-gray: #6b7280;
+  --brand-radius-sm: 6px;
+  --brand-radius-md: 10px;
+  --brand-radius-lg: 16px;
+  --brand-shadow-xs: 0 1px 2px rgba(10, 10, 10, 0.04);
+  --brand-shadow-sm: 0 2px 8px rgba(10, 10, 10, 0.06), 0 0 0 1px rgba(10, 10, 10, 0.04);
+  --brand-shadow-md: 0 12px 32px rgba(10, 10, 10, 0.08);
+  --brand-duration-fast: 150ms;
+  --brand-duration-base: 250ms;
+  --brand-duration-slow: 600ms;
+  --brand-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  font-family: var(--font-next-brand-sans), "Geist", ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--brand-bg);
+  color: var(--brand-ink);
+}
+
+/* Fixed brand type scale: 72 / 48 / 32 / 20 / 16 / 13 px */
+.brand-type-72 {
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+}
+
+.brand-type-48 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.brand-type-32 {
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+.brand-type-20 {
+  font-size: clamp(1.125rem, 1.4vw, 1.25rem);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.brand-type-16 {
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.brand-type-13 {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.brand-serif-italic {
+  font-family: var(--font-next-brand-serif), "Instrument Serif", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.brand-text-primary {
+  color: var(--brand-ink);
+}
+
+.brand-text-secondary {
+  color: #404040;
+}
+
+.brand-text-tertiary {
+  color: var(--brand-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
